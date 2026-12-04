@@ -3,6 +3,7 @@
 ## Summary
 
 Upgrades CodeMentor AI into a pattern-based coding practice platform with:
+
 - **Phase 19 — Pattern-Based Problem Library**: 25 DSA patterns catalog (`apps/api/src/modules/patterns/patterns.catalog.ts`), `/api/v1/patterns/*` endpoints, `/patterns` and `/patterns/[slug]` UI pages, `Patterns` header navigation, extended `/problems` filters (pattern, status, bookmarked, sort), recommended next problem, and optional pattern spoiler toggle.
 - **Phase 20 — AI Problem Generation & Validation**: `/admin/problems/generate` UI, `ProblemGenerationService` reusing `AiService` (Claude/Groq/Fake), Zod schema validation with 1 repair attempt, duplicate & Jaccard similarity checks, reference solution execution, and `DRAFT -> VALIDATING -> REVIEW_REQUIRED -> APPROVED -> PUBLISHED` lifecycle.
 - **Phase 21 — Progressive & Code-Aware AI Hints**: 5 sequentially unlocked standard hints cached in `ProblemHint`, plus "Help me with my code" (`POST /api/v1/problems/:id/hints/personalized`) with `codeHash` deduplication and untrusted input wrapping.
