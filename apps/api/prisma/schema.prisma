@@ -36,6 +36,12 @@ model User {
   resumes                Resume[]
   notifications          Notification[]
   notificationPreference NotificationPreference?
+  hintProgress           UserHintProgress[]
+  personalizedHints      PersonalizedHint[]
+  generationJobs         ProblemGenerationJob[]
+  bookmarks              UserBookmark[]
+  problemNotes           UserProblemNote[]
+  revisions              UserRevision[]
 }
 
 enum Difficulty {
@@ -46,6 +52,11 @@ enum Difficulty {
 
 enum ProblemStatus {
   DRAFT
+  GENERATING
+  VALIDATING
+  VALIDATION_FAILED
+  REVIEW_REQUIRED
+  APPROVED
   PUBLISHED
   ARCHIVED
 }
@@ -87,19 +98,43 @@ model Problem {
   outputFormat  String        @default("")
   constraints   String        @default("")
   difficulty    Difficulty
-  timeLimitMs   Int           @default(2000)
-  memoryLimitKb Int           @default(256000)
-  status        ProblemStatus @default(DRAFT)
-  version       Int           @default(1)
-  createdById   String?       @db.Uuid
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  timeLimitMs             Int           @default(2000)
+  memoryLimitKb           Int           @default(256000)
+  status                  ProblemStatus @default(DRAFT)
+  version                 Int           @default(1)
+  expectedTimeComplexity  String        @default("")
+  expectedSpaceComplexity String        @default("")
+  editorial               String?
+  solutionExplanation     String?
+  referenceSolution       String?
+  referenceLanguage       Language?
+  aiModel                 String?
+  promptVersion           String?
+  generatedAt             DateTime?
+  approvedAt              DateTime?
+  approvedById            String?       @db.Uuid
+  sourceUrl               String?
+  license                 String?
+  attribution             String?
+  originalAuthor          String?
+  importedAt              DateTime?
+  createdById             String?       @db.Uuid
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
 
-  createdBy   User?                @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  topics      ProblemTopic[]
-  starterCode ProblemStarterCode[]
-  testCases   TestCase[]
-  submissions Submission[]
+  createdBy         User?                     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  topics            ProblemTopic[]
+  patterns          ProblemPattern[]
+  starterCode       ProblemStarterCode[]
+  testCases         TestCase[]
+  submissions       Submission[]
+  hints             ProblemHint[]
+  hintProgress      UserHintProgress[]
+  personalizedHints PersonalizedHint[]
+  validationResults ProblemValidationResult[]
+  bookmarks         UserBookmark[]
+  notes             UserProblemNote[]
+  revisions         UserRevision[]
 
   @@index([status, difficulty])
 }
@@ -180,6 +215,8 @@ enum AiFeature {
   CODE_REVIEW
   RESUME_PARSE
   RECOMMENDATION
+  PROBLEM_GENERATION
+  PERSONALIZED_HINT
 }
 
 enum AiCallStatus {
@@ -450,4 +487,176 @@ model NotificationPreference {
   updatedAt           DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ── Pattern-Based Coding Platform Models (Phase 19-23) ──────────────────────
+
+model Pattern {
+  id                    String   @id @default(uuid()) @db.Uuid
+  slug                  String   @unique
+  name                  String   @unique
+  description           String
+  icon                  String   @default("code")
+  howItWorks            String
+  whenToUse             String
+  recognitionTechniques Json
+  commonMistakes        Json
+  timeComplexity        String
+  spaceComplexity       String
+  templates             Json
+  exampleWalkthrough    String
+  prerequisites         Json
+  orderIndex            Int      @default(0)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  problems ProblemPattern[]
+
+  @@index([orderIndex])
+}
+
+model ProblemPattern {
+  problemId  String  @db.Uuid
+  patternId  String  @db.Uuid
+  isPrimary  Boolean @default(false)
+  orderIndex Int     @default(0)
+
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  pattern Pattern @relation(fields: [patternId], references: [id], onDelete: Cascade)
+
+  @@id([problemId, patternId])
+  @@index([patternId])
+  @@index([patternId, isPrimary])
+}
+
+model ProblemHint {
+  id              String   @id @default(uuid()) @db.Uuid
+  problemId       String   @db.Uuid
+  level           Int
+  title           String
+  content         String
+  guidingQuestion String?
+  suggestedAction String?
+  complexityNote  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([problemId, level])
+  @@index([problemId])
+}
+
+model UserHintProgress {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  problemId     String   @db.Uuid
+  revealedLevel Int      @default(0)
+  updatedAt     DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, problemId])
+  @@index([userId])
+}
+
+model PersonalizedHint {
+  id                  String   @id @default(uuid()) @db.Uuid
+  userId              String   @db.Uuid
+  problemId           String   @db.Uuid
+  language            Language
+  hintLevel           Int
+  title               String
+  explanation         String
+  guidingQuestion     String?
+  lineNumbers         Json?
+  suggestedNextAction String
+  complexityGuidance  String?
+  confidence          String
+  codeHash            String
+  createdAt           DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@index([userId, problemId, createdAt])
+}
+
+model ProblemGenerationJob {
+  id             String    @id @default(uuid()) @db.Uuid
+  createdById    String    @db.Uuid
+  status         String
+  config         Json
+  totalRequested Int
+  generatedCount Int       @default(0)
+  failedCount    Int       @default(0)
+  problemIds     Json
+  errorMessage   String?
+  createdAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([createdById, createdAt])
+  @@index([status])
+}
+
+model ProblemValidationResult {
+  id        String   @id @default(uuid()) @db.Uuid
+  problemId String   @db.Uuid
+  status    String
+  report    Json
+  checkedAt DateTime @default(now())
+
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@index([problemId, checkedAt])
+}
+
+model UserBookmark {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  problemId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, problemId])
+  @@index([userId, createdAt])
+}
+
+model UserProblemNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  problemId String   @db.Uuid
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, problemId])
+}
+
+model UserRevision {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @db.Uuid
+  problemId         String    @db.Uuid
+  markedForRevision Boolean   @default(true)
+  intervalDays      Int       @default(1)
+  easeFactor        Float     @default(2.5)
+  repetitionCount   Int       @default(0)
+  lastReviewedAt    DateTime?
+  nextReviewAt      DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, problemId])
+  @@index([userId, nextReviewAt])
 }

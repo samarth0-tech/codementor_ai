@@ -2,7 +2,16 @@ import { z } from "zod";
 import { DIFFICULTIES, type Difficulty, type Language } from "./constants.js";
 import type { TopicDto } from "./problems.js";
 
-export const PROBLEM_STATUSES = ["DRAFT", "PUBLISHED", "ARCHIVED"] as const;
+export const PROBLEM_STATUSES = [
+  "DRAFT",
+  "GENERATING",
+  "VALIDATING",
+  "VALIDATION_FAILED",
+  "REVIEW_REQUIRED",
+  "APPROVED",
+  "PUBLISHED",
+  "ARCHIVED",
+] as const;
 export type ProblemStatus = (typeof PROBLEM_STATUSES)[number];
 
 // ── Admin Problem Listing Query ─────────────────────────────────────────────
@@ -86,6 +95,14 @@ export const adminCreateProblemSchema = z.object({
   memoryLimitKb: z.coerce.number().int().min(16_000).max(512_000).default(256_000),
   status: z.enum(PROBLEM_STATUSES).default("DRAFT"),
   topicSlugs: z.array(z.string()).default([]),
+  primaryPattern: z.string().optional(),
+  secondaryPatterns: z.array(z.string()).optional(),
+  expectedTimeComplexity: z.string().max(100).optional(),
+  expectedSpaceComplexity: z.string().max(100).optional(),
+  editorial: z.string().nullable().optional(),
+  solutionExplanation: z.string().nullable().optional(),
+  referenceSolution: z.string().nullable().optional(),
+  referenceLanguage: z.string().nullable().optional(),
   starterCode: z.record(z.string(), z.string()).optional(),
   testCases: z.array(adminTestCaseSchema).optional(),
 });
@@ -110,6 +127,17 @@ export interface AdminProblemDetail {
   status: ProblemStatus;
   version: number;
   topics: TopicDto[];
+  patterns?: { slug: string; name: string; isPrimary: boolean }[];
+  expectedTimeComplexity?: string;
+  expectedSpaceComplexity?: string;
+  editorial?: string | null;
+  solutionExplanation?: string | null;
+  referenceSolution?: string | null;
+  referenceLanguage?: Language | null;
+  aiModel?: string | null;
+  promptVersion?: string | null;
+  generatedAt?: string | null;
+  approvedAt?: string | null;
   starterCode: Partial<Record<Language, string>>;
   testCases: AdminTestCaseDto[];
   createdAt: string;

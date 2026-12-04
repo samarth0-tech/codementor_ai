@@ -193,6 +193,137 @@ export class FakeAiProvider implements AiProvider {
             },
           ],
         });
+      case "PROBLEM_GENERATION": {
+        const idx = Number(m["sequenceIndex"] ?? 0) + 1;
+        const pattern = str(m["primaryPattern"]) || "arrays-and-hashing";
+        const difficulty = str(m["difficulty"]) || "MEDIUM";
+        const slug = `${pattern}-challenge-${idx}-${Date.now().toString(36).slice(-4)}`;
+        const langs = Array.isArray(m["languages"])
+          ? (m["languages"] as string[])
+          : ["C", "CPP", "JAVA", "PYTHON", "JAVASCRIPT"];
+        const starterCode = Object.fromEntries(
+          langs.map((l) => [
+            l,
+            l === "PYTHON"
+              ? "import sys\n\ndef solve():\n    pass\n\nif __name__ == '__main__':\n    solve()\n"
+              : l === "JAVASCRIPT"
+                ? "const fs = require('fs');\nfunction solve() {\n  // TODO\n}\nsolve();\n"
+                : l === "JAVA"
+                  ? "import java.util.*;\npublic class Main {\n  public static void main(String[] args) {}\n}\n"
+                  : "#include <stdio.h>\nint main() { return 0; }\n",
+          ]),
+        );
+        return JSON.stringify({
+          title: `${pattern.replace(/-/g, " ")} Challenge ${idx}`,
+          slug,
+          description: `Given an array of n integers, compute the maximum balanced score using the ${pattern} technique under the given constraints.`,
+          difficulty,
+          primaryPattern: pattern,
+          secondaryPatterns: Array.isArray(m["secondaryPatterns"]) ? m["secondaryPatterns"] : [],
+          inputFormat: "Line 1: integer n. Line 2: n space-separated integers.",
+          outputFormat: "A single integer representing the answer.",
+          constraints: "1 <= n <= 100000; -10^9 <= a[i] <= 10^9",
+          expectedTimeComplexity: str(m["targetTimeComplexity"]) || "O(n)",
+          expectedSpaceComplexity: str(m["targetSpaceComplexity"]) || "O(n)",
+          referenceLanguage: "PYTHON",
+          referenceSolution:
+            "import sys\ndata = sys.stdin.read().split()\nn = int(data[0])\narr = list(map(int, data[1:1+n]))\nprint(sum(arr))\n",
+          solutionExplanation: `Scan the array once applying ${pattern} invariants to maintain the optimal result in linear time.`,
+          editorial: `### Approach\nUse the ${pattern} pattern to process each element once.\n\n### Complexity\n- Time: ${str(m["targetTimeComplexity"]) || "O(n)"}\n- Space: ${str(m["targetSpaceComplexity"]) || "O(n)"}`,
+          starterCode,
+          testCases: [
+            {
+              input: "3\n1 2 3\n",
+              expectedOutput: "6",
+              isSample: true,
+              explanation: "1 + 2 + 3 = 6",
+            },
+            {
+              input: "1\n-5\n",
+              expectedOutput: "-5",
+              isSample: true,
+              explanation: "Single negative element",
+            },
+            {
+              input: "4\n0 0 0 0\n",
+              expectedOutput: "0",
+              isSample: false,
+              edgeCaseTag: "all-zeros",
+            },
+            {
+              input: "5\n5 4 3 2 1\n",
+              expectedOutput: "15",
+              isSample: false,
+              edgeCaseTag: "reverse-sorted",
+            },
+            {
+              input: "2\n1000000000 1000000000\n",
+              expectedOutput: "2000000000",
+              isSample: false,
+              edgeCaseTag: "large-values",
+            },
+          ],
+          hints: [
+            {
+              level: 1,
+              title: "Problem Understanding",
+              content: "Focus on what each element contributes independently.",
+              guidingQuestion: "What happens for n = 1?",
+              suggestedAction: "Trace a small example by hand.",
+            },
+            {
+              level: 2,
+              title: "Thinking Direction",
+              content: "Avoid checking all pairs; look for a single-pass invariant.",
+              guidingQuestion: "Can you maintain a running state?",
+              suggestedAction: "Write down the state you need at index i.",
+            },
+            {
+              level: 3,
+              title: "Pattern & Data Structure",
+              content: `Consider applying ${pattern} with an auxiliary structure if needed.`,
+              guidingQuestion: "Which data structure gives O(1) updates?",
+              suggestedAction: "Pick a hash map or running accumulator.",
+            },
+            {
+              level: 4,
+              title: "Algorithm Guidance",
+              content:
+                "Initialize your accumulator, iterate left to right, and update on each element.",
+              guidingQuestion: "How do negative numbers affect the update?",
+              suggestedAction: "Implement the single loop.",
+            },
+            {
+              level: 5,
+              title: "Pseudocode & Edge Cases",
+              content:
+                "acc = 0; for x in arr: acc += x; return acc. Watch out for 64-bit integer overflow and n = 1.",
+              complexityNote: "O(n) time, O(1) space",
+              suggestedAction: "Test with negative and large inputs.",
+            },
+          ],
+        });
+      }
+      case "PERSONALIZED_HINT": {
+        const lang = str(m["language"]) || "PYTHON";
+        const verdict = str(m["recentVerdict"]) || "NONE";
+        const nextLevel = Number(m["nextHintLevel"] ?? 1);
+        return JSON.stringify({
+          hintLevel: Math.min(5, Math.max(1, nextLevel)),
+          title: `Mentor Guidance (${lang})`,
+          explanation:
+            verdict === "WRONG_ANSWER"
+              ? "Your current logic handles the basic case, but check how boundary or negative values are handled in your loop."
+              : "You have a solid start. Focus on verifying the loop invariant and edge cases before adding more complexity.",
+          guidingQuestion:
+            "What does your code produce when the input has only one element or negative numbers?",
+          lineNumbers: [1],
+          suggestedNextAction:
+            "Trace your code on a minimal edge case using the Custom Test Cases tab.",
+          complexityGuidance: "Aim for the problem's target time complexity without nested loops.",
+          confidence: "MEDIUM",
+        });
+      }
       default:
         return "{}";
     }

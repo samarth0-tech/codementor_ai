@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LANGUAGES } from "@codementor/shared";
+import { PATTERN_CATALOG } from "../src/modules/patterns/patterns.catalog.js";
+import { PILOT_ENRICHMENTS } from "../src/seed/pilot-problems.js";
 import { SEED_PROBLEMS, SEED_TOPICS } from "../src/seed/problems.js";
 import { STARTER_CODE } from "../src/seed/starter-code.js";
 
@@ -36,5 +38,26 @@ describe("seed problems", () => {
 
   it("has starter code for every supported language", () => {
     for (const language of LANGUAGES) expect(STARTER_CODE[language].length).toBeGreaterThan(20);
+  });
+
+  it("matches the 25-question pilot distribution (10 Easy, 10 Medium, 5 Hard)", () => {
+    expect(SEED_PROBLEMS).toHaveLength(25);
+    expect(SEED_PROBLEMS.filter((p) => p.difficulty === "EASY")).toHaveLength(10);
+    expect(SEED_PROBLEMS.filter((p) => p.difficulty === "MEDIUM")).toHaveLength(10);
+    expect(SEED_PROBLEMS.filter((p) => p.difficulty === "HARD")).toHaveLength(5);
+  });
+
+  it("has 25 DSA patterns and complete enrichments (hints, editorial, pattern) for all 25 pilot problems", () => {
+    expect(PATTERN_CATALOG).toHaveLength(25);
+    const patternSlugs = new Set(PATTERN_CATALOG.map((p) => p.slug));
+    for (const p of SEED_PROBLEMS) {
+      const e = PILOT_ENRICHMENTS[p.slug];
+      expect(e, `missing enrichment for ${p.slug}`).toBeDefined();
+      expect(patternSlugs.has(e!.primaryPattern), `unknown pattern ${e!.primaryPattern}`).toBe(
+        true,
+      );
+      expect(e!.hints.map((h) => h.level)).toEqual([1, 2, 3, 4, 5]);
+      expect(e!.editorial.length).toBeGreaterThan(10);
+    }
   });
 });
