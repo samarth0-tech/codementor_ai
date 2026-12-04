@@ -12,3 +12,7 @@ export * from "./improvement-plan.js";
 export * from "./notifications.js";
 export * from "./admin.js";
 export * from "./admin-problems.js";
+export * from "./patterns.js";
+export * from "./hints.js";
+export * from "./ai-problems.js";
+export * from "./practice.js";

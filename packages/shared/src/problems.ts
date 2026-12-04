@@ -6,7 +6,14 @@ export const problemListQuerySchema = z.object({
     .string()
     .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
     .optional(),
+  pattern: z
+    .string()
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+    .optional(),
   difficulty: z.enum(DIFFICULTIES).optional(),
+  status: z.enum(["solved", "attempted", "unsolved"]).optional(),
+  bookmarked: z.coerce.boolean().optional(),
+  sortBy: z.enum(["difficulty", "completion", "title"]).default("difficulty"),
   q: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
@@ -18,12 +25,22 @@ export interface TopicDto {
   slug: string;
 }
 
+export interface ProblemPatternTagDto {
+  slug: string;
+  name: string;
+  isPrimary: boolean;
+}
+
 export interface ProblemSummary {
   id: string;
   slug: string;
   title: string;
   difficulty: Difficulty;
   topics: TopicDto[];
+  patterns?: ProblemPatternTagDto[];
+  solved?: boolean;
+  attempted?: boolean;
+  bookmarked?: boolean;
 }
 
 export interface ProblemSample {
@@ -39,9 +56,20 @@ export interface ProblemDetail extends ProblemSummary {
   constraints: string;
   timeLimitMs: number;
   memoryLimitKb: number;
+  expectedTimeComplexity?: string;
+  expectedSpaceComplexity?: string;
   /** Only sample test cases. Hidden test cases never leave the backend. */
   samples: ProblemSample[];
   starterCode: Partial<Record<Language, string>>;
+}
+
+export interface ProblemEditorialDto {
+  problemId: string;
+  slug: string;
+  expectedTimeComplexity: string;
+  expectedSpaceComplexity: string;
+  editorial: string | null;
+  solutionExplanation: string | null;
 }
 
 export interface Paginated<T> {

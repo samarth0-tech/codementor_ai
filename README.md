@@ -127,12 +127,18 @@ Without `TEST_DATABASE_URL`, database tests are skipped and the pure unit tests 
 
 ## Roadmap
 
-Built so far (phases 1-17): scaffold, API foundation, identity-note authentication, content schema
-with 10 seeded problems, problem browser and dashboard, AI interviews with adaptive follow-ups and
-deterministic scoring, the Monaco coding workspace, real sandboxed code execution, AI code review
-(phase 10), resume upload & resume-based interviews (phase 11), dashboard analytics (phase 12),
-learning paths (phase 13), interview reports & improvement plans (phase 14), notifications & reminders
-(phase 15), security & reliability hardening (phase 16), and admin panel & user governance (phase 17).
+Built so far (phases 1-23): scaffold, API foundation, identity-note authentication, content schema
+with 25 pilot problems across 25 DSA patterns, pattern exploration (`/patterns`, `/patterns/[slug]`),
+problem browser and dashboard with pattern mastery, AI interviews with adaptive follow-ups and
+deterministic scoring, the Monaco coding workspace with 5-level progressive & code-aware AI hints,
+custom test case runner, bookmarks/notes/spaced-repetition revision (`/revision`), real sandboxed code
+execution (Judge0/Piston), AI code review (phase 10), resume upload & resume-based interviews (phase 11),
+dashboard analytics (phase 12), learning paths (phase 13), interview reports & improvement plans (phase 14),
+notifications & reminders (phase 15), security & reliability hardening (phase 16), admin panel & user
+governance (phase 17), admin problem authoring (phase 18), and AI problem generation & validation (phase 20).
+
+See [docs/api-reference.md](docs/api-reference.md), [docs/reports/implementation-report.md](docs/reports/implementation-report.md),
+and [CHANGELOG.md](CHANGELOG.md) for full details.
 
 ## Known notes
 

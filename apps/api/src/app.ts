@@ -28,15 +28,22 @@ import { createDashboardRouter } from "./modules/dashboard/dashboard.routes.js";
 import { DashboardService } from "./modules/dashboard/dashboard.service.js";
 import { createPathsRouter } from "./modules/paths/paths.routes.js";
 import { PathsService } from "./modules/paths/paths.service.js";
+import { createPatternsRouter } from "./modules/patterns/patterns.routes.js";
+import { PatternsService } from "./modules/patterns/patterns.service.js";
 import { createNotificationsRouter } from "./modules/notifications/notifications.routes.js";
 import { NotificationsService } from "./modules/notifications/notifications.service.js";
 import { createHealthRouter } from "./modules/health/health.routes.js";
 import { createCatalogRouter, createProblemsRouter } from "./modules/problems/problems.routes.js";
 import { ProblemService } from "./modules/problems/problems.service.js";
+import { createHintsRouter } from "./modules/hints/hints.routes.js";
+import { HintsService } from "./modules/hints/hints.service.js";
+import { createPracticeRouter } from "./modules/practice/practice.routes.js";
+import { PracticeService } from "./modules/practice/practice.service.js";
 import { createAdminRouter } from "./modules/admin/admin.routes.js";
 import { AdminService } from "./modules/admin/admin.service.js";
 import { createAdminProblemsRouter } from "./modules/admin/admin-problems.routes.js";
 import { AdminProblemService } from "./modules/admin/admin-problems.service.js";
+import { ProblemGenerationService } from "./modules/admin/problem-generation.service.js";
 
 export interface AppDeps {
   env: Env;
@@ -141,6 +148,12 @@ export function createApp(deps: AppDeps): Express {
   // Learning paths with progress tracking (Phase 13).
   v1.use("/paths", createPathsRouter({ service: new PathsService(prisma), authenticate }));
 
+  // DSA Patterns library & progress (Phase 19).
+  v1.use("/patterns", createPatternsRouter(new PatternsService(prisma), authenticate));
+
+  // Bookmarks, notes, and spaced-repetition revisions (Phase 22-23).
+  v1.use("/practice", createPracticeRouter(new PracticeService(prisma), authenticate));
+
   // In-app notifications & preferences (Phase 15).
   const notificationsService = new NotificationsService(prisma);
   v1.use(
@@ -150,10 +163,21 @@ export function createApp(deps: AppDeps): Express {
 
   // Admin panel: user management & platform stats (Phase 17).
   v1.use("/admin", createAdminRouter({ service: new AdminService(prisma), authenticate }));
-  // Admin problem & content authoring (Phase 18).
+  // Admin problem & content authoring (Phase 18 + Phase 20 AI generation & validation).
+  const problemGenerationService = new ProblemGenerationService(
+    prisma,
+    aiService,
+    deps.executor ?? null,
+    logger,
+  );
   v1.use(
     "/admin/problems",
-    createAdminProblemsRouter({ service: new AdminProblemService(prisma), authenticate }),
+    createAdminProblemsRouter({
+      service: new AdminProblemService(prisma),
+      generationService: problemGenerationService,
+      authenticate,
+      limits,
+    }),
   );
 
   const problems = new ProblemService(
@@ -161,6 +185,14 @@ export function createApp(deps: AppDeps): Express {
     async () => (await runner?.supportedLanguages()) ?? null,
   );
   v1.use("/problems", createProblemsRouter(problems, authenticate));
+  v1.use(
+    "/problems",
+    createHintsRouter({
+      service: new HintsService(prisma, aiService, env.AI_DAILY_CALL_LIMIT),
+      authenticate,
+      limits,
+    }),
+  );
   v1.use("/", createCatalogRouter(problems, authenticate));
 
   app.use("/api/v1", requireAssertion(env.API_SHARED_SECRET), express.json({ limit: "256kb" }), v1);

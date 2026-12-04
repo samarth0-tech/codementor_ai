@@ -1,4 +1,5 @@
 import type { Difficulty } from "@codementor/shared";
+import { PILOT_NEW_PROBLEMS } from "./pilot-problems.js";
 
 export interface SeedCase {
   input: string;
@@ -364,4 +365,5 @@ export const SEED_PROBLEMS: SeedProblem[] = [
       return String(water);
     },
   },
+  ...PILOT_NEW_PROBLEMS,
 ];

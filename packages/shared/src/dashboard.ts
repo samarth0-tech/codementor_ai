@@ -65,6 +65,25 @@ export interface ActivityItem {
   link: string;
 }
 
+export interface PatternMasteryItemDto {
+  slug: string;
+  name: string;
+  totalProblems: number;
+  solvedProblems: number;
+  attemptedProblems: number;
+  failedSubmissions: number;
+  completionPercent: number;
+}
+
+export interface PatternMasteryStats {
+  patterns: PatternMasteryItemDto[];
+  frequentlyFailedPatterns: { slug: string; name: string; failedSubmissions: number }[];
+  averageAttemptsBeforeAcceptance: number | null;
+  solvedWithoutHints: number;
+  solvedWithHints: number;
+  recommendedNextPattern: { slug: string; name: string; reason: string } | null;
+}
+
 export interface DashboardMetricsDto {
   problems: ProblemStats;
   submissions: SubmissionStats;
@@ -72,4 +91,5 @@ export interface DashboardMetricsDto {
   reviews: ReviewStats;
   resume: ResumeStatus;
   recentActivity: ActivityItem[];
+  patternMastery?: PatternMasteryStats;
 }
