@@ -1,6 +1,8 @@
 import bcrypt from "bcryptjs";
 import { LANGUAGES, type Language } from "@codementor/shared";
 import type { PrismaClient } from "../lib/prisma.js";
+import { PATTERN_CATALOG } from "../modules/patterns/patterns.catalog.js";
+import { PILOT_ENRICHMENTS } from "./pilot-problems.js";
 import { SEED_PROBLEMS, SEED_TOPICS } from "./problems.js";
 import { STARTER_CODE } from "./starter-code.js";
 
@@ -26,6 +28,7 @@ export interface SeedOptions {
 export interface SeedResult {
   languages: number;
   topics: number;
+  patterns: number;
   problemsCreated: number;
   adminCreated: boolean;
 }
@@ -43,6 +46,45 @@ export async function seedDatabase(
     });
   }
 
+  for (const pat of PATTERN_CATALOG) {
+    await prisma.pattern.upsert({
+      where: { slug: pat.slug },
+      update: {
+        name: pat.name,
+        description: pat.description,
+        icon: pat.icon,
+        howItWorks: pat.howItWorks,
+        whenToUse: pat.whenToUse,
+        recognitionTechniques: pat.recognitionTechniques,
+        commonMistakes: pat.commonMistakes,
+        timeComplexity: pat.timeComplexity,
+        spaceComplexity: pat.spaceComplexity,
+        templates: pat.templates as unknown as object,
+        exampleWalkthrough: pat.exampleWalkthrough,
+        prerequisites: pat.prerequisites,
+        orderIndex: pat.orderIndex,
+      },
+      create: {
+        slug: pat.slug,
+        name: pat.name,
+        description: pat.description,
+        icon: pat.icon,
+        howItWorks: pat.howItWorks,
+        whenToUse: pat.whenToUse,
+        recognitionTechniques: pat.recognitionTechniques,
+        commonMistakes: pat.commonMistakes,
+        timeComplexity: pat.timeComplexity,
+        spaceComplexity: pat.spaceComplexity,
+        templates: pat.templates as unknown as object,
+        exampleWalkthrough: pat.exampleWalkthrough,
+        prerequisites: pat.prerequisites,
+        orderIndex: pat.orderIndex,
+      },
+    });
+  }
+  const dbPatterns = await prisma.pattern.findMany({ select: { id: true, slug: true } });
+  const patternId = new Map(dbPatterns.map((p) => [p.slug, p.id]));
+
   for (const topic of SEED_TOPICS) {
     await prisma.topic.upsert({ where: { slug: topic.slug }, update: {}, create: topic });
   }
@@ -51,6 +93,20 @@ export async function seedDatabase(
 
   let problemsCreated = 0;
   for (const problem of SEED_PROBLEMS) {
+    const enrichment = PILOT_ENRICHMENTS[problem.slug];
+    const patternLinks = enrichment
+      ? [
+          { slug: enrichment.primaryPattern, isPrimary: true },
+          ...(enrichment.secondaryPatterns ?? []).map((s) => ({ slug: s, isPrimary: false })),
+        ]
+          .filter((item) => patternId.has(item.slug))
+          .map((item, idx) => ({
+            patternId: patternId.get(item.slug) as string,
+            isPrimary: item.isPrimary,
+            orderIndex: idx,
+          }))
+      : [];
+
     const exists = await prisma.problem.findUnique({ where: { slug: problem.slug } });
     if (exists) continue;
     await prisma.problem.create({
@@ -62,12 +118,31 @@ export async function seedDatabase(
         inputFormat: problem.inputFormat,
         outputFormat: problem.outputFormat,
         constraints: problem.constraints,
+        expectedTimeComplexity: enrichment?.expectedTimeComplexity ?? "",
+        expectedSpaceComplexity: enrichment?.expectedSpaceComplexity ?? "",
+        solutionExplanation: enrichment?.solutionExplanation ?? null,
+        editorial: enrichment?.editorial ?? null,
         status: "PUBLISHED",
         topics: {
           create: problem.topics.map((slug) => ({
             topic: { connect: { id: topicId.get(slug) as string } },
           })),
         },
+        ...(patternLinks.length > 0 ? { patterns: { create: patternLinks } } : {}),
+        ...(enrichment?.hints
+          ? {
+              hints: {
+                create: enrichment.hints.map((h) => ({
+                  level: h.level,
+                  title: h.title,
+                  content: h.content,
+                  guidingQuestion: h.guidingQuestion ?? null,
+                  suggestedAction: h.suggestedAction ?? null,
+                  complexityNote: h.complexityNote ?? null,
+                })),
+              },
+            }
+          : {}),
         starterCode: {
           create: LANGUAGES.map((language) => ({ language, code: STARTER_CODE[language] })),
         },
@@ -102,5 +177,11 @@ export async function seedDatabase(
     }
   }
 
-  return { languages: LANGUAGES.length, topics: SEED_TOPICS.length, problemsCreated, adminCreated };
+  return {
+    languages: LANGUAGES.length,
+    topics: SEED_TOPICS.length,
+    patterns: PATTERN_CATALOG.length,
+    problemsCreated,
+    adminCreated,
+  };
 }

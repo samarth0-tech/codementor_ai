@@ -2,6 +2,8 @@ import { z } from "zod";
 import type {
   CaseResultDto,
   CreateSubmissionInput,
+  CustomRunRequest,
+  CustomRunResponseDto,
   Paginated,
   SubmissionDetail,
   SubmissionSummary,
@@ -192,5 +194,67 @@ export class SubmissionService {
       }),
     ]);
     return { data: rows.map(toSummary), meta: { page: query.page, limit: query.limit, total } };
+  }
+
+  async runCustom(input: CustomRunRequest): Promise<CustomRunResponseDto> {
+    const runner = this.runner;
+    if (!runner) {
+      throw AppError.unavailable(
+        "Code execution is not configured on this server",
+        "CODE_EXECUTION_NOT_CONFIGURED",
+      );
+    }
+
+    const problem = await this.prisma.problem.findFirst({
+      where: { slug: input.problemSlug, status: "PUBLISHED" },
+      select: { id: true, timeLimitMs: true, memoryLimitKb: true },
+    });
+    if (!problem) throw AppError.notFound("Problem not found");
+
+    const language = await this.prisma.languageConfig.findUnique({
+      where: { language: input.language },
+    });
+    if (!language?.enabled) {
+      throw new AppError(400, "LANGUAGE_NOT_SUPPORTED", "That language is not available right now");
+    }
+
+    const outcome = await runner.runCustom({
+      language: input.language,
+      sourceCode: input.sourceCode,
+      timeLimitMs: problem.timeLimitMs,
+      memoryLimitKb: problem.memoryLimitKb,
+      cases: input.cases.map((c, idx) => ({
+        testCaseId: `custom-${idx}`,
+        input: c.input,
+        expectedOutput: c.expectedOutput ?? "",
+      })),
+    });
+
+    return {
+      isCustomRun: true,
+      executor: runner.executorName,
+      compileOutput: outcome.compileOutput,
+      results: input.cases.map((c, idx) => {
+        const res = outcome.results[idx];
+        const hasExpected = typeof c.expectedOutput === "string" && c.expectedOutput.length > 0;
+        const actual = res?.stdout ?? null;
+        const passed =
+          hasExpected && res && !outcome.compileOutput
+            ? (actual ?? "").trim() === (c.expectedOutput ?? "").trim() &&
+              res.verdict === "ACCEPTED"
+            : null;
+        return {
+          index: idx,
+          input: c.input,
+          expectedOutput: c.expectedOutput ?? null,
+          stdout: actual,
+          stderr: res?.stderr ?? null,
+          verdict: outcome.compileOutput ? "COMPILE_ERROR" : (res?.verdict ?? "INTERNAL_ERROR"),
+          passed,
+          timeMs: res?.timeMs ?? null,
+          memoryKb: res?.memoryKb ?? null,
+        };
+      }),
+    };
   }
 }

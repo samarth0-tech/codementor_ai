@@ -400,6 +400,83 @@ export default async function DashboardPage() {
         </div>
       </section>
 
+      {/* Pattern Mastery Section */}
+      {metrics.patternMastery && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              Pattern Mastery &amp; Hint Independence
+            </h2>
+            <div className="flex gap-2">
+              <ButtonLink href="/revision" variant="secondary" className="text-xs">
+                Bookmarks &amp; Revision
+              </ButtonLink>
+              <ButtonLink href="/patterns" variant="secondary" className="text-xs">
+                Explore All Patterns
+              </ButtonLink>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Card className="p-4">
+              <span className="text-xs text-slate-500">Solved Without Hints</span>
+              <div className="mt-1 text-2xl font-bold text-emerald-600">
+                {metrics.patternMastery.solvedWithoutHints}
+              </div>
+            </Card>
+            <Card className="p-4">
+              <span className="text-xs text-slate-500">Solved With Hints</span>
+              <div className="mt-1 text-2xl font-bold text-amber-600">
+                {metrics.patternMastery.solvedWithHints}
+              </div>
+            </Card>
+            <Card className="p-4">
+              <span className="text-xs text-slate-500">Avg. Attempts Before Accept</span>
+              <div className="mt-1 text-2xl font-bold">
+                {metrics.patternMastery.averageAttemptsBeforeAcceptance ?? "—"}
+              </div>
+            </Card>
+            <Card className="p-4">
+              <span className="text-xs text-slate-500">Recommended Next Pattern</span>
+              {metrics.patternMastery.recommendedNextPattern ? (
+                <div className="mt-1">
+                  <Link
+                    href={`/patterns/${metrics.patternMastery.recommendedNextPattern.slug}`}
+                    className="text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                  >
+                    {metrics.patternMastery.recommendedNextPattern.name}
+                  </Link>
+                  <p className="text-xs text-slate-500">
+                    {metrics.patternMastery.recommendedNextPattern.reason}
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-1 text-sm text-slate-500">All available patterns completed</div>
+              )}
+            </Card>
+          </div>
+
+          {metrics.patternMastery.frequentlyFailedPatterns.length > 0 && (
+            <Card className="p-4">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Patterns Needing Attention
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {metrics.patternMastery.frequentlyFailedPatterns.map((fp) => (
+                  <Link
+                    key={fp.slug}
+                    href={`/patterns/${fp.slug}`}
+                    className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+                  >
+                    {fp.name} ({fp.failedSubmissions} failed attempts)
+                  </Link>
+                ))}
+              </div>
+            </Card>
+          )}
+        </section>
+      )}
+
       {/* Suggested Problems Section */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">

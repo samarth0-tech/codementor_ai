@@ -9,11 +9,20 @@ export function createProblemsRouter(service: ProblemService, authenticate: Requ
   router.get("/", async (req, res) => {
     // Express 5: req.query is read-only, so parse it here instead of replacing it.
     const query = problemListQuerySchema.parse(req.query);
-    res.json(await service.list(query));
+    res.json(await service.list(query, req.user?.id));
+  });
+
+  router.get("/recommended", async (req, res) => {
+    const problem = await service.getRecommendedNext(req.user!.id);
+    res.json({ problem });
   });
 
   router.get("/:slug", async (req, res) => {
-    res.json({ problem: await service.getBySlug(String(req.params["slug"])) });
+    res.json({ problem: await service.getBySlug(String(req.params["slug"]), req.user?.id) });
+  });
+
+  router.get("/:slug/editorial", async (req, res) => {
+    res.json({ editorial: await service.getEditorial(String(req.params["slug"])) });
   });
 
   return router;

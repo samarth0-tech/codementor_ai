@@ -3,6 +3,8 @@ import type {
   DashboardMetricsDto,
   InterviewStats,
   InterviewSummary,
+  PatternMasteryItemDto,
+  PatternMasteryStats,
   ProblemStats,
   ResumeStatus,
   ReviewStats,
@@ -17,14 +19,16 @@ export class DashboardService {
   constructor(private readonly prisma: PrismaClient) {}
 
   async getMetrics(userId: string): Promise<DashboardMetricsDto> {
-    const [problems, submissions, interviews, reviews, resume, recentActivity] = await Promise.all([
-      this.getProblemStats(userId),
-      this.getSubmissionStats(userId),
-      this.getInterviewStats(userId),
-      this.getReviewStats(userId),
-      this.getResumeStatus(userId),
-      this.getRecentActivity(userId),
-    ]);
+    const [problems, submissions, interviews, reviews, resume, recentActivity, patternMastery] =
+      await Promise.all([
+        this.getProblemStats(userId),
+        this.getSubmissionStats(userId),
+        this.getInterviewStats(userId),
+        this.getReviewStats(userId),
+        this.getResumeStatus(userId),
+        this.getRecentActivity(userId),
+        this.getPatternMasteryStats(userId),
+      ]);
 
     return {
       problems,
@@ -33,6 +37,7 @@ export class DashboardService {
       reviews,
       resume,
       recentActivity,
+      patternMastery,
     };
   }
 
@@ -347,5 +352,129 @@ export class DashboardService {
     return items
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
       .slice(0, 8);
+  }
+
+  private async getPatternMasteryStats(userId: string): Promise<PatternMasteryStats> {
+    const [patterns, userSubmissions, hintProgressRows, personalizedRows] = await Promise.all([
+      this.prisma.pattern.findMany({
+        orderBy: { orderIndex: "asc" },
+        include: {
+          problems: {
+            where: { problem: { status: "PUBLISHED" } },
+            select: { problemId: true },
+          },
+        },
+      }),
+      this.prisma.submission.findMany({
+        where: { userId, mode: "SUBMIT", status: "COMPLETED" },
+        orderBy: { createdAt: "asc" },
+        select: { problemId: true, verdict: true },
+      }),
+      this.prisma.userHintProgress.findMany({
+        where: { userId, revealedLevel: { gt: 0 } },
+        select: { problemId: true },
+      }),
+      this.prisma.personalizedHint.findMany({
+        where: { userId },
+        select: { problemId: true },
+        distinct: ["problemId"],
+      }),
+    ]);
+
+    const solvedIds = new Set<string>();
+    const attemptedIds = new Set<string>();
+    const failedCountsByProblem = new Map<string, number>();
+    const attemptsBeforeAccept = new Map<string, number>();
+    const attemptCount = new Map<string, number>();
+
+    for (const sub of userSubmissions) {
+      attemptedIds.add(sub.problemId);
+      const count = (attemptCount.get(sub.problemId) ?? 0) + 1;
+      attemptCount.set(sub.problemId, count);
+
+      if (sub.verdict === "ACCEPTED") {
+        solvedIds.add(sub.problemId);
+        if (!attemptsBeforeAccept.has(sub.problemId)) {
+          attemptsBeforeAccept.set(sub.problemId, count);
+        }
+      } else {
+        failedCountsByProblem.set(
+          sub.problemId,
+          (failedCountsByProblem.get(sub.problemId) ?? 0) + 1,
+        );
+      }
+    }
+
+    const hintedProblemIds = new Set<string>([
+      ...hintProgressRows.map((h) => h.problemId),
+      ...personalizedRows.map((h) => h.problemId),
+    ]);
+
+    let solvedWithHints = 0;
+    let solvedWithoutHints = 0;
+    for (const pid of solvedIds) {
+      if (hintedProblemIds.has(pid)) solvedWithHints++;
+      else solvedWithoutHints++;
+    }
+
+    const attemptValues = [...attemptsBeforeAccept.values()];
+    const averageAttemptsBeforeAcceptance =
+      attemptValues.length > 0
+        ? Number((attemptValues.reduce((a, b) => a + b, 0) / attemptValues.length).toFixed(1))
+        : null;
+
+    const patternItems: PatternMasteryItemDto[] = patterns.map((pat) => {
+      const problemIds = pat.problems.map((p) => p.problemId);
+      const totalProblems = problemIds.length;
+      const solvedProblems = problemIds.filter((id) => solvedIds.has(id)).length;
+      const attemptedProblems = problemIds.filter((id) => attemptedIds.has(id)).length;
+      const failedSubmissions = problemIds.reduce(
+        (sum, id) => sum + (failedCountsByProblem.get(id) ?? 0),
+        0,
+      );
+      return {
+        slug: pat.slug,
+        name: pat.name,
+        totalProblems,
+        solvedProblems,
+        attemptedProblems,
+        failedSubmissions,
+        completionPercent:
+          totalProblems > 0 ? Math.round((solvedProblems / totalProblems) * 100) : 0,
+      };
+    });
+
+    const frequentlyFailedPatterns = [...patternItems]
+      .filter((p) => p.failedSubmissions > 0)
+      .sort((a, b) => b.failedSubmissions - a.failedSubmissions)
+      .slice(0, 3)
+      .map((p) => ({
+        slug: p.slug,
+        name: p.name,
+        failedSubmissions: p.failedSubmissions,
+      }));
+
+    const candidateNext = patternItems.find(
+      (p) => p.totalProblems > 0 && p.solvedProblems < p.totalProblems,
+    );
+    const recommendedNextPattern = candidateNext
+      ? {
+          slug: candidateNext.slug,
+          name: candidateNext.name,
+          reason:
+            candidateNext.solvedProblems === 0
+              ? "Start building foundational fluency in this pattern."
+              : `Continue (${candidateNext.solvedProblems}/${candidateNext.totalProblems} solved).`,
+        }
+      : null;
+
+    return {
+      patterns: patternItems,
+      frequentlyFailedPatterns,
+      averageAttemptsBeforeAcceptance,
+      solvedWithoutHints,
+      solvedWithHints,
+      recommendedNextPattern,
+    };
   }
 }

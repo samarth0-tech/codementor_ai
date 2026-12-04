@@ -21,9 +21,14 @@ export default async function AdminProblemsPage() {
             starter code.
           </p>
         </div>
-        <ButtonLink href="/admin" variant="secondary" className="text-xs">
-          &larr; Admin Overview
-        </ButtonLink>
+        <div className="flex items-center gap-2">
+          <ButtonLink href="/admin/problems/generate" className="text-xs">
+            Generate with AI
+          </ButtonLink>
+          <ButtonLink href="/admin" variant="secondary" className="text-xs">
+            &larr; Admin Overview
+          </ButtonLink>
+        </div>
       </div>
 
       <AdminProblemsView initialProblems={list.data} initialMeta={list.meta} />

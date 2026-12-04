@@ -20,6 +20,9 @@ export async function SiteHeader() {
               <ButtonLink href="/problems" variant="ghost">
                 Problems
               </ButtonLink>
+              <ButtonLink href="/patterns" variant="ghost">
+                Patterns
+              </ButtonLink>
               <ButtonLink href="/paths" variant="ghost">
                 Paths
               </ButtonLink>

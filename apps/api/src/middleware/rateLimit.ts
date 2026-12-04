@@ -15,6 +15,9 @@ export interface Limits {
   submissionCreate: LimitConfig;
   codeReview: LimitConfig;
   resumeUpload: LimitConfig;
+  problemGenerate: LimitConfig;
+  personalizedHint: LimitConfig;
+  customRun: LimitConfig;
 }
 
 export const defaultLimits: Limits = {
@@ -29,6 +32,9 @@ export const defaultLimits: Limits = {
   codeReview: { windowMs: 60 * 60 * 1000, limit: 15 },
   // Resume uploads involve AI parsing: limited per user.
   resumeUpload: { windowMs: 60 * 60 * 1000, limit: 10 },
+  problemGenerate: { windowMs: 60 * 60 * 1000, limit: 20 },
+  personalizedHint: { windowMs: 10 * 60 * 1000, limit: 30 },
+  customRun: { windowMs: 10 * 60 * 1000, limit: 30 },
 };
 
 /** Who is calling? The real client IP travels inside the signed note (Express only sees Next.js). */

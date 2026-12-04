@@ -1,6 +1,7 @@
 import type { Logger } from "../../lib/logger.js";
 import type { PrismaClient } from "../../lib/prisma.js";
 import type { Language } from "@codementor/shared";
+import type { ExecutionOutcome, ExecutionRequest } from "./executor.js";
 import { ExecutionError, type CodeExecutor } from "./executor.js";
 import { aggregateVerdict } from "./verdict.js";
 
@@ -46,6 +47,11 @@ export class SubmissionRunner {
     } catch {
       return null;
     }
+  }
+
+  /** Executes ad-hoc custom test cases without creating a Submission record. */
+  async runCustom(request: ExecutionRequest): Promise<ExecutionOutcome> {
+    return this.executor.execute(request);
   }
 
   /** Resolves when everything queued so far has finished. Used by tests and graceful shutdown. */
