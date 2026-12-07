@@ -1,0 +1,81 @@
+# Render Blueprint for CodeMentor AI
+# Deploy via Render Dashboard -> New -> Blueprint -> connect samarth0-tech/codementor_ai (branch: main)
+# Docs: https://render.com/docs/blueprint-spec
+
+databases:
+  - name: codementor-db
+    databaseName: codementor_prod
+    user: codementor
+    region: oregon
+    plan: basic-256mb # Change to `free` for temporary sandbox testing
+
+services:
+  # 1. Express + Prisma Backend API
+  - type: web
+    name: codementor-api
+    runtime: node
+    region: oregon
+    plan: starter
+    branch: main
+    healthCheckPath: /health
+    buildCommand: npm ci && npm run build:shared && npm run build -w @codementor/api
+    startCommand: npm run db:deploy -w @codementor/api && npm run db:seed -w @codementor/api && npm run start -w @codementor/api
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: codementor-db
+          property: connectionString
+      - key: API_SHARED_SECRET
+        generateValue: true
+      - key: AI_PROVIDER
+        value: groq
+      - key: GROQ_API_KEY
+        sync: false # Enter your gsk_... key during Blueprint setup
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: CODE_EXECUTOR
+        value: piston
+      - key: PISTON_API_URL
+        value: https://emkc.org/api/v2/piston # Or replace with your self-hosted Piston URL
+      - key: GOOGLE_CLIENT_ID
+        value: 262044995281-veak51qr2q5rsjsgha4393s6f6g45afa.apps.googleusercontent.com
+      - key: FRONTEND_URL
+        sync: false # Set to https://codementor-web.onrender.com (or your custom web URL)
+
+  # 2. Next.js 16 Frontend Web App (Standalone SSR + Auth.js BFF)
+  - type: web
+    name: codementor-web
+    runtime: node
+    region: oregon
+    plan: starter
+    branch: main
+    healthCheckPath: /
+    buildCommand: npm ci && npm run build:shared && npm run build -w @codementor/web && cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static && cp -r apps/web/public apps/web/.next/standalone/apps/web/public
+    startCommand: HOSTNAME="0.0.0.0" node apps/web/.next/standalone/apps/web/server.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: AUTH_TRUST_HOST
+        value: "true"
+      - key: AUTH_URL
+        sync: false # Set to https://codementor-web.onrender.com (optional; auto-falls back to RENDER_EXTERNAL_URL)
+      - key: API_HOSTPORT
+        fromService:
+          type: web
+          name: codementor-api
+          property: hostport
+      - key: API_SHARED_SECRET
+        fromService:
+          type: web
+          name: codementor-api
+          envVarKey: API_SHARED_SECRET
+      - key: NEXT_PUBLIC_GOOGLE_CLIENT_ID
+        value: 262044995281-veak51qr2q5rsjsgha4393s6f6g45afa.apps.googleusercontent.com

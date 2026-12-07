@@ -18,11 +18,14 @@ let cached: ServerEnv | undefined;
 export function getServerEnv(): ServerEnv {
   if (cached) return cached;
   const resolvedApiUrl =
-    process.env.API_BASE_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+    process.env.API_BASE_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    (process.env.API_HOSTPORT ? `http://${process.env.API_HOSTPORT}` : "http://localhost:4000");
+  const resolvedAuthUrl = process.env.AUTH_URL || process.env.RENDER_EXTERNAL_URL || undefined;
   const parsed = schema.safeParse({
     API_BASE_URL: resolvedApiUrl,
     API_SHARED_SECRET: process.env.API_SHARED_SECRET,
-    AUTH_URL: process.env.AUTH_URL || undefined,
+    AUTH_URL: resolvedAuthUrl,
   });
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`);
