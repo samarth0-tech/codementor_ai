@@ -18,7 +18,7 @@ services:
     plan: free
     branch: main
     healthCheckPath: /health
-    buildCommand: npm ci && npm run build:shared && npm run build -w @codementor/api
+    buildCommand: npm ci --include=dev && npm run build:shared && npm run build -w @codementor/api
     startCommand: npm run db:deploy -w @codementor/api && npm run db:seed -w @codementor/api && npm run start -w @codementor/api
     envVars:
       - key: NODE_ENV
@@ -54,7 +54,7 @@ services:
     plan: free
     branch: main
     healthCheckPath: /
-    buildCommand: npm ci && npm run build:shared && npm run build -w @codementor/web && cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static && cp -r apps/web/public apps/web/.next/standalone/apps/web/public
+    buildCommand: npm ci --include=dev && npm run build:shared && npm run build -w @codementor/web && rm -rf apps/web/.next/standalone/apps/web/.next/static apps/web/.next/standalone/apps/web/public && cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static && cp -r apps/web/public apps/web/.next/standalone/apps/web/public
     startCommand: HOSTNAME="0.0.0.0" node apps/web/.next/standalone/apps/web/server.js
     envVars:
       - key: NODE_ENV
