@@ -1,7 +1,9 @@
 import { Router, type RequestHandler } from "express";
 import {
+  googleLoginSchema,
   loginSchema,
   registerSchema,
+  type GoogleLoginInput,
   type LoginInput,
   type RegisterInput,
 } from "@codementor/shared";
@@ -48,6 +50,24 @@ export function createAuthRouter({ service, authenticate, limits }: AuthRouterDe
       res.json({ user });
     },
   );
+
+  // Verifies a Google ID token issued by Google Identity Services and links/creates the user.
+  router.post(
+    "/google",
+    createLimiter(limits.login),
+    validateBody(googleLoginSchema),
+    async (req, res) => {
+      const { credential } = req.body as GoogleLoginInput;
+      const user = await service.authenticateWithGoogle(credential);
+      res.json({ user });
+    },
+  );
+
+  // 1-click demo login: auto-creates and seeds demo@codementor.ai if missing.
+  router.post("/demo", createLimiter(limits.login), async (_req, res) => {
+    const user = await service.authenticateDemo();
+    res.json({ user });
+  });
 
   router.get("/me", authenticate, (req, res) => {
     res.json({ user: req.user });

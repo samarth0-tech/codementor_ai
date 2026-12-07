@@ -7,10 +7,23 @@ import {
   classifyAnthropicError,
   type MessagesClient,
 } from "../src/modules/ai/providers/anthropic.js";
-import { evaluationSchema, narrativeSchema, planSchemaFor } from "../src/modules/ai/schemas.js";
+import {
+  buildAssessmentMcqPrompt,
+  buildHiringScorecardPrompt,
+} from "../src/modules/ai/prompts/assessment.js";
+import {
+  evaluationSchema,
+  hiringScorecardSchema,
+  mcqBatchSchemaFor,
+  narrativeSchema,
+  planSchemaFor,
+} from "../src/modules/ai/schemas.js";
 
 describe("extractJson", () => {
   it("parses plain JSON", () => expect(extractJson('{"a":1}')).toEqual({ a: 1 }));
+  it("strips <think> reasoning tags before extracting JSON", () => {
+    expect(extractJson('<think>reasoning {foo}</think>\n{"a":1}')).toEqual({ a: 1 });
+  });
   it("parses JSON inside markdown fences", () => {
     expect(extractJson('Here you go:\n```json\n{"a":1}\n```')).toEqual({ a: 1 });
   });
@@ -85,6 +98,64 @@ describe("AI output schemas never trust raw model output", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("validates structured MCQ batches and normalizes difficulty", () => {
+    const valid = {
+      questions: [
+        {
+          id: "q1",
+          topic: "Closures",
+          difficulty: "Medium",
+          question: "What does this snippet print when executed?",
+          codeSnippet: "for (var i = 0; i < 3; i++) setTimeout(() => console.log(i), 0);",
+          codeLanguage: "javascript",
+          options: [
+            { key: "A", text: "3, 3, 3" },
+            { key: "B", text: "0, 1, 2" },
+            { key: "C", text: "0, 0, 0" },
+            { key: "D", text: "ReferenceError" },
+          ],
+          correctOption: "A",
+          explanation: "var is function-scoped so the loop finishes before callbacks run.",
+        },
+        {
+          id: "q2",
+          topic: "Indexes",
+          difficulty: "Easy",
+          question: "Which index type speeds up range queries in PostgreSQL?",
+          codeSnippet: null,
+          codeLanguage: null,
+          options: [
+            { key: "A", text: "B-Tree" },
+            { key: "B", text: "Hash" },
+            { key: "C", text: "GIN" },
+            { key: "D", text: "BRIN only" },
+          ],
+          correctOption: "A",
+          explanation: "B-Tree maintains sorted order and supports range predicates.",
+        },
+        {
+          id: "q3",
+          topic: "Caching",
+          difficulty: "Hard",
+          question: "How do you prevent cache stampede on hot keys?",
+          codeSnippet: null,
+          codeLanguage: null,
+          options: [
+            { key: "A", text: "Singleflight / request coalescing or jittered TTL" },
+            { key: "B", text: "Disable TTL completely" },
+            { key: "C", text: "Clear cache on every read" },
+            { key: "D", text: "Store in cookies" },
+          ],
+          correctOption: "A",
+          explanation: "Request coalescing ensures only one origin fetch runs per expired key.",
+        },
+      ],
+    };
+    const parsed = mcqBatchSchemaFor(3).parse(valid);
+    expect(parsed.questions[0]?.difficulty).toBe("MEDIUM");
+    expect(parsed.questions[1]?.difficulty).toBe("EASY");
+  });
 });
 
 describe("AnthropicProvider (with a stand-in SDK client)", () => {
@@ -156,5 +227,96 @@ describe("AnthropicProvider (with a stand-in SDK client)", () => {
       .catch((e: unknown) => e)) as Error;
     expect(err).toBeInstanceOf(AiProviderError);
     expect(err.message).not.toContain("sk-ant");
+  });
+});
+
+describe("assessment AI schemas and prompts", () => {
+  it("validates hiringScorecardSchema and normalizes verdict casing", () => {
+    const parsed = hiringScorecardSchema.parse({
+      verdict: "strong_hire",
+      overallScore: 88.6,
+      sectionSummary: {
+        mcqScore: "5/5",
+        problem1: "ACCEPTED (5/5 cases)",
+        problem2: "ACCEPTED (4/5 cases)",
+        timeTakenMinutes: 32.4,
+      },
+      strengths: ["Clean O(n) hash map solution", "Strong systems trade-off intuition"],
+      gapsAndRedFlags: ["Missed one boundary constraint in Problem 2"],
+      hiringCommitteeNote:
+        "Candidate demonstrated solid algorithmic speed and strong fundamentals across all sections.",
+      actionPlan: [
+        "Practice edge-case boundary testing.",
+        "Review time complexity edge scenarios.",
+        "Run another timed OA sprint.",
+      ],
+    });
+    expect(parsed.verdict).toBe("Strong Hire");
+    expect(parsed.overallScore).toBe(89);
+    expect(parsed.sectionSummary.timeTakenMinutes).toBe(32);
+    expect(parsed.actionPlan).toHaveLength(3);
+  });
+
+  it("rejects hiringScorecardSchema without 3 actionPlan steps", () => {
+    expect(() =>
+      hiringScorecardSchema.parse({
+        verdict: "Hire",
+        overallScore: 75,
+        sectionSummary: {
+          mcqScore: "4/5",
+          problem1: "ACCEPTED (5/5 cases)",
+          problem2: "WRONG_ANSWER (2/5 cases)",
+          timeTakenMinutes: 40,
+        },
+        strengths: ["Clear structure"],
+        gapsAndRedFlags: [],
+        hiringCommitteeNote: "Solid fundamentals with a couple of missed test cases in Problem 2.",
+        actionPlan: ["Only one step"],
+      }),
+    ).toThrow();
+  });
+
+  it("builds MCQ and Hiring Scorecard prompts cleanly", () => {
+    const mcqPrompt = buildAssessmentMcqPrompt({
+      track: "Campus Placement OA",
+      difficulty: "Mixed",
+      codingTopics: ["Arrays", "Graphs"],
+    });
+    expect(mcqPrompt.system).toContain("exactly 5");
+    expect(mcqPrompt.user).toContain("Campus Placement OA");
+
+    const scPrompt = buildHiringScorecardPrompt({
+      track: "Campus Placement OA",
+      difficulty: "Mixed",
+      durationMinutes: 45,
+      timeTakenMinutes: 30,
+      tabSwitches: 1,
+      computedOverallScore: 82,
+      mcqScore: 4,
+      mcqTotal: 5,
+      mcqBreakdown: [
+        {
+          topic: "Hashing",
+          correct: true,
+          question: "Q1",
+          selectedOption: "A",
+          correctOption: "A",
+        },
+      ],
+      problemResults: [
+        {
+          title: "Two Sum",
+          difficulty: "EASY",
+          language: "PYTHON",
+          verdict: "ACCEPTED",
+          passedCount: 5,
+          totalCount: 5,
+          codeExcerpt: "def twoSum(nums, target): ...",
+        },
+      ],
+    });
+    expect(scPrompt.system).toContain("Strong Hire | Hire | Lean Hire | No Hire");
+    expect(scPrompt.user).toContain("82/100");
+    expect(scPrompt.user).toContain("Two Sum");
   });
 });

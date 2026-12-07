@@ -7,6 +7,8 @@ import { UNTRUSTED_NOTICE, wrapUntrusted } from "../untrusted.js";
 export const PLAN_PROMPT_VERSION = "interview-plan.v1";
 export const QUESTION_PROMPT_VERSION = "interview-question.v1";
 export const FOLLOW_UP_PROMPT_VERSION = "interview-followup.v1";
+export const MCQ_BATCH_PROMPT_VERSION = "interview-mcq.v1";
+export const MCQ_SUMMARY_PROMPT_VERSION = "interview-mcq-summary.v1";
 
 const JSON_ONLY = "Reply with ONLY one JSON object. No markdown fences, no commentary.";
 
@@ -115,5 +117,88 @@ export function buildFollowUpPrompt(input: {
     ].join("\n"),
     maxTokens: 500,
     meta: { ...input },
+  };
+}
+
+export function buildMcqBatchPrompt(input: {
+  topic: string;
+  difficulty: Difficulty;
+  questionCount: number;
+  resumeContext?: string;
+}) {
+  return {
+    promptVersion: MCQ_BATCH_PROMPT_VERSION,
+    system: [
+      "You are a senior staff engineer creating an interactive scenario-based technical MCQ interview.",
+      UNTRUSTED_NOTICE,
+      input.resumeContext
+        ? "Tailor several questions to the candidate's projects, stack, and background in their resume."
+        : "",
+      `Generate exactly ${input.questionCount} distinct, non-trivial multiple-choice questions tailored to the requested topic and ${input.difficulty} difficulty.`,
+      "Mix conceptual engineering trade-off scenarios (architecture, concurrency, complexity, failure modes) with short code-snippet output/bug-spotting questions.",
+      "Whenever a question inspects code, provide a short, self-contained `codeSnippet` (4-14 lines) and `codeLanguage` (e.g. `javascript`, `typescript`, `python`, `java`, `cpp`, `sql`); otherwise set both to null.",
+      "Each question MUST have exactly 4 plausible options with keys A, B, C, and D — avoid obvious joke answers so every distractor tests real understanding.",
+      "Include a concise 2-3 sentence `explanation` explaining why the correct option is right and why key distractors are wrong.",
+      'Shape: {"questions":[{"id":"q1","topic":"sub-topic","difficulty":"Easy | Medium | Hard","question":"...","codeSnippet":"string | null","codeLanguage":"string | null","options":[{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],"correctOption":"A","explanation":"..."}]}',
+      JSON_ONLY,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    user: [
+      `Topic / Role:\n${wrapUntrusted("interview_topic", input.topic)}`,
+      `Target Difficulty: ${input.difficulty}`,
+      `Number of Questions: ${input.questionCount}`,
+      input.resumeContext
+        ? `Candidate Resume Context:\n${wrapUntrusted("untrusted_candidate_resume", input.resumeContext)}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    maxTokens: Math.min(4096, Math.max(2200, input.questionCount * 380)),
+    meta: { mode: "MCQ", ...input },
+  };
+}
+
+export function buildMcqSummaryPrompt(input: {
+  topic: string;
+  difficulty: Difficulty;
+  correctCount: number;
+  totalCount: number;
+  accuracyPercentage: number;
+  topicBreakdown: Array<{
+    topic: string;
+    correct: number;
+    total: number;
+    accuracyPercentage: number;
+  }>;
+  missedQuestions: Array<{
+    topic: string;
+    question: string;
+    selectedOption: string;
+    correctOption: string;
+    explanation: string;
+  }>;
+}) {
+  return {
+    promptVersion: MCQ_SUMMARY_PROMPT_VERSION,
+    system: [
+      "You are a senior technical interviewer writing a concise end-of-round MCQ feedback summary.",
+      UNTRUSTED_NOTICE,
+      "Do not invent scores or questions not provided below.",
+      "Highlight strong sub-topics, pinpoint weak areas from missed questions, and give 1-3 concrete practice recommendations.",
+      'Shape: {"summary":"2-3 sentence personalized takeaway","strengths":["..."],"weaknesses":["..."],"recommendations":["..."]}',
+      JSON_ONLY,
+    ].join("\n"),
+    user: [
+      `Topic:\n${wrapUntrusted("interview_topic", input.topic)}`,
+      `Difficulty: ${input.difficulty}`,
+      `Score: ${input.correctCount}/${input.totalCount} (${input.accuracyPercentage}%)`,
+      `Per-topic breakdown: ${JSON.stringify(input.topicBreakdown)}`,
+      input.missedQuestions.length > 0
+        ? `Missed questions:\n${JSON.stringify(input.missedQuestions.slice(0, 6))}`
+        : "The candidate answered every question correctly.",
+    ].join("\n"),
+    maxTokens: 900,
+    meta: { mode: "MCQ_SUMMARY", ...input },
   };
 }

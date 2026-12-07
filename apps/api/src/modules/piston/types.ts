@@ -18,6 +18,7 @@ export interface PistonExecuteInput {
   stdin?: string;
   args?: string[];
   run_timeout?: number;
+  run_cpu_time?: number;
   compile_timeout?: number;
   run_memory_limit?: number;
   compile_memory_limit?: number;
@@ -29,6 +30,9 @@ export interface PistonStageResult {
   output: string;
   code: number | null;
   signal: string | null;
+  cpu_time?: number;
+  wall_time?: number;
+  memory?: number;
 }
 
 export interface PistonExecuteResult {

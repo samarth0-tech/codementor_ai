@@ -4,14 +4,13 @@ import type { ButtonHTMLAttributes, ComponentProps } from "react";
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const base =
-  "inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-app disabled:cursor-not-allowed disabled:opacity-55";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-indigo-600 text-white hover:bg-indigo-500",
-  secondary:
-    "border border-slate-300 bg-white text-slate-900 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700",
-  ghost: "text-slate-700 hover:bg-slate-200/60 dark:text-slate-200 dark:hover:bg-slate-700/60",
-  danger: "bg-red-600 text-white hover:bg-red-500",
+  primary: "bg-[#4F46E5] text-white hover:bg-[#4338CA] dark:bg-[#4F46E5] dark:hover:bg-[#4338CA]",
+  secondary: "border border-border bg-card text-fg hover:bg-muted",
+  ghost: "text-fg-muted hover:bg-muted hover:text-fg",
+  danger: "bg-[#DC2626] text-white hover:bg-[#B91C1C]",
 };
 
 export const buttonClass = (variant: Variant = "primary") => `${base} ${variants[variant]}`;

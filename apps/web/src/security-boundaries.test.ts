@@ -42,9 +42,14 @@ describe("frontend/backend secret boundary", () => {
     }
   });
 
-  it("does not use NEXT_PUBLIC_ variables at all (none are needed)", () => {
+  const ALLOWED_PUBLIC_ENV = new Set(["NEXT_PUBLIC_GOOGLE_CLIENT_ID", "NEXT_PUBLIC_API_URL"]);
+
+  it("allows only explicitly approved non-secret NEXT_PUBLIC_ variables", () => {
     for (const file of [...sourceFiles, ...envExamples]) {
-      expect(code(file), file).not.toContain("NEXT_PUBLIC_");
+      const matches = code(file).match(/NEXT_PUBLIC_[A-Z0-9_]*/g) ?? [];
+      for (const name of matches) {
+        expect(ALLOWED_PUBLIC_ENV.has(name), `${file}: unexpected ${name}`).toBe(true);
+      }
     }
   });
 

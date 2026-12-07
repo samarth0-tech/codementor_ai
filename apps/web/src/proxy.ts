@@ -9,7 +9,7 @@ const PUBLIC_PATHS = ["/", "/login", "/register"];
 export default auth((req) => {
   const { pathname, searchParams } = req.nextUrl;
   const session = req.auth;
-  const isPublic = PUBLIC_PATHS.includes(pathname);
+  const isPublic = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/report/share/");
 
   if (!session && !isPublic) {
     const url = new URL("/login", req.nextUrl.origin);

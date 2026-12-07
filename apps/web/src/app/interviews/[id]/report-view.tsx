@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReportDto } from "@codementor/shared";
 import { Card } from "@/components/ui/card";
+import { ButtonLink } from "@/components/ui/button";
 import { DifficultyBadge } from "@/components/ui/badge";
 import { RubricPanel } from "@/components/rubric-panel";
 import { TONE_BAR, scoreTone } from "@/lib/interview-ui";
@@ -47,6 +48,96 @@ function List({ title, items, icon }: { title: string; items: string[]; icon?: s
 
 export function ReportView({ report }: { report: ReportDto }) {
   const plan = report.improvementPlan;
+  const isMcq = report.topicBreakdown !== undefined || report.accuracyPercentage !== undefined;
+  const missedTopics = (report.topicBreakdown ?? [])
+    .filter((t) => t.accuracyPercentage < 100)
+    .map((t) => t.topic);
+  const practiceHref =
+    missedTopics.length > 0
+      ? `/interviews/new?topic=${encodeURIComponent(missedTopics.slice(0, 3).join(", ").slice(0, 80))}`
+      : "/interviews/new";
+
+  if (isMcq) {
+    const score = report.score ?? 0;
+    const total = report.total ?? 0;
+    const accuracy = Math.round(report.accuracyPercentage ?? report.overallScore);
+    return (
+      <div className="space-y-6">
+        <Card className="space-y-6 p-6">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+                End-of-Round Scoreboard
+              </p>
+              <div className="mt-1 flex items-baseline gap-3">
+                <span className="text-4xl font-extrabold text-fg">{accuracy}%</span>
+                <span className="text-base font-medium text-fg-muted">
+                  ({score} / {total} correct)
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-indigo-100 px-3.5 py-1 text-sm font-semibold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
+                {report.band}
+              </span>
+              <ButtonLink href={practiceHref} variant="primary">
+                {missedTopics.length > 0 ? "Practice Missed Topics" : "Start New MCQ Round"}
+              </ButtonLink>
+            </div>
+          </div>
+
+          {report.topicBreakdown && report.topicBreakdown.length > 0 ? (
+            <div className="space-y-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+                Topic-by-Topic Accuracy
+              </h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {report.topicBreakdown.map((item) => (
+                  <div
+                    key={item.topic}
+                    className="space-y-1.5 rounded-lg border border-border bg-app p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-fg">{item.topic}</span>
+                      <span className="font-mono text-fg-muted">
+                        {item.correct}/{item.total} ({item.accuracyPercentage}%)
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-muted">
+                      <div
+                        className={`h-2 rounded-full transition-all duration-500 ${TONE_BAR[scoreTone(item.accuracyPercentage)]}`}
+                        style={{ width: `${item.accuracyPercentage}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-2 rounded-lg border border-border bg-app p-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+              Groq AI Weak-Area Takeaway
+            </h3>
+            <p className="text-sm leading-relaxed text-fg">{report.summary}</p>
+          </div>
+
+          <div className="grid gap-6 sm:grid-cols-2">
+            <div className="rounded-lg border border-emerald-200/70 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+              <List title="Strong Areas" items={report.strengths} icon="✓" />
+            </div>
+            <div className="rounded-lg border border-amber-200/70 bg-amber-50/40 p-4 dark:border-amber-900/60 dark:bg-amber-950/20">
+              <List title="Areas to Review" items={report.weaknesses} icon="⚡" />
+            </div>
+          </div>
+
+          {report.recommendations.length > 0 ? (
+            <List title="Next Practice Recommendations" items={report.recommendations} icon="💡" />
+          ) : null}
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

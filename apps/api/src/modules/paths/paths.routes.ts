@@ -21,6 +21,22 @@ export function createPathsRouter({ service, authenticate }: PathsRouterDeps): R
     }
   });
 
+  /** GET /api/v1/paths/problem/:problemSlug — learning path context & next step for a problem */
+  router.get("/problem/:problemSlug", async (req, res, next) => {
+    try {
+      const user = req.user!;
+      const preferredPath = typeof req.query["path"] === "string" ? req.query["path"] : undefined;
+      const context = await service.getProblemPathContext(
+        user.id,
+        req.params.problemSlug,
+        preferredPath,
+      );
+      res.json({ context });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   /** GET /api/v1/paths/:slug — single path detail with step statuses */
   router.get("/:slug", async (req, res, next) => {
     try {

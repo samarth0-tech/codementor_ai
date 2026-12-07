@@ -27,6 +27,7 @@ const submissionSelect = {
   verdict: true,
   passedCount: true,
   totalCount: true,
+  hintsUsed: true,
   compileOutput: true,
   problem: {
     select: {
@@ -41,6 +42,7 @@ const submissionSelect = {
   results: {
     select: {
       passed: true,
+      actualOutput: true,
       stdout: true,
       stderr: true,
       testCase: { select: { isSample: true, orderIndex: true, input: true, expectedOutput: true } },
@@ -66,6 +68,7 @@ export function buildContext(row: SubmissionRow): ReviewContext {
     verdict: row.verdict as NonNullable<SubmissionRow["verdict"]>,
     passed: row.passedCount,
     total: row.totalCount,
+    hintsUsed: row.hintsUsed,
     compileOutput: row.compileOutput,
     failedExamples: sample
       .filter((r) => !r.passed)
@@ -74,7 +77,7 @@ export function buildContext(row: SubmissionRow): ReviewContext {
       .map((r) => ({
         input: r.testCase.input,
         expected: r.testCase.expectedOutput,
-        actual: r.stdout ?? "",
+        actual: r.actualOutput ?? r.stdout ?? "",
         error: r.stderr,
       })),
     hiddenFailed: hidden.filter((r) => !r.passed).length,

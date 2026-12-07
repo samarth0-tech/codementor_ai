@@ -1,3 +1,4 @@
+import cors from "cors";
 import express, { Router, type Express } from "express";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
@@ -9,13 +10,15 @@ import { createAuthenticate } from "./middleware/authenticate.js";
 import { createErrorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import { defaultLimits, type Limits } from "./middleware/rateLimit.js";
 import { requestId } from "./middleware/requestId.js";
-import { AuthService } from "./modules/auth/auth.service.js";
+import { AuthService, type GoogleTokenVerifier } from "./modules/auth/auth.service.js";
 import { createAuthRouter } from "./modules/auth/auth.routes.js";
 import { AiService, type AiServiceOptions } from "./modules/ai/ai.service.js";
 import type { AiProvider } from "./modules/ai/provider.js";
 import { EvaluationService } from "./modules/interviews/evaluation.service.js";
 import { createInterviewsRouter } from "./modules/interviews/interviews.routes.js";
 import { InterviewService } from "./modules/interviews/interviews.service.js";
+import { createAssessmentsRouter } from "./modules/assessments/assessments.routes.js";
+import { AssessmentService } from "./modules/assessments/assessments.service.js";
 import type { CodeExecutor } from "./modules/submissions/executor.js";
 import { SubmissionRunner } from "./modules/submissions/submission.runner.js";
 import { createSubmissionsRouter } from "./modules/submissions/submissions.routes.js";
@@ -33,6 +36,9 @@ import { NotificationsService } from "./modules/notifications/notifications.serv
 import { createHealthRouter } from "./modules/health/health.routes.js";
 import { createCatalogRouter, createProblemsRouter } from "./modules/problems/problems.routes.js";
 import { ProblemService } from "./modules/problems/problems.service.js";
+import { GroqHintService, type GroqHintClient } from "./modules/hints/groq-hint.service.js";
+import { HintsService } from "./modules/hints/hints.service.js";
+import { createHintsRouter } from "./modules/hints/hints.routes.js";
 import { createAdminRouter } from "./modules/admin/admin.routes.js";
 import { AdminService } from "./modules/admin/admin.service.js";
 import { createAdminProblemsRouter } from "./modules/admin/admin-problems.routes.js";
@@ -51,6 +57,18 @@ export interface AppDeps {
    * to simulated results by itself; pass a MockExecutor explicitly if you want that).
    */
   executor?: CodeExecutor | null;
+  /** Optional custom Groq client for coding hints (used by tests). */
+  groqHintClient?: GroqHintClient;
+  /** Optional custom Google ID token verifier (used by tests). */
+  googleVerifier?: GoogleTokenVerifier;
+}
+
+export function buildAllowedCorsOrigins(frontendUrl?: string): string[] {
+  const configured = (frontendUrl ?? "")
+    .split(",")
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+  return Array.from(new Set(["http://localhost:3000", ...configured]));
 }
 
 /**
@@ -85,6 +103,25 @@ export function createApp(deps: AppDeps): Express {
   );
   app.use(helmet());
 
+  const allowedOrigins = buildAllowedCorsOrigins(env.FRONTEND_URL);
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        const normalized = origin.trim().replace(/\/+$/, "");
+        if (allowedOrigins.includes(normalized)) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
+      credentials: true,
+    }),
+  );
+
   // Public: no identity note needed.
   app.use(createHealthRouter(prisma));
 
@@ -93,7 +130,14 @@ export function createApp(deps: AppDeps): Express {
   const v1 = Router();
   v1.use(
     "/auth",
-    createAuthRouter({ service: new AuthService(prisma, env.BCRYPT_COST), authenticate, limits }),
+    createAuthRouter({
+      service: new AuthService(prisma, env.BCRYPT_COST, {
+        googleClientId: env.GOOGLE_CLIENT_ID,
+        ...(deps.googleVerifier ? { googleVerifier: deps.googleVerifier } : {}),
+      }),
+      authenticate,
+      limits,
+    }),
   );
 
   const aiService = new AiService(deps.aiProvider ?? null, prisma, logger, {
@@ -105,6 +149,15 @@ export function createApp(deps: AppDeps): Express {
     "/interviews",
     createInterviewsRouter({
       service: new InterviewService(prisma, aiService, new EvaluationService(aiService)),
+      authenticate,
+      limits,
+    }),
+  );
+
+  v1.use(
+    "/assessments",
+    createAssessmentsRouter({
+      service: new AssessmentService(prisma, aiService, deps.executor ?? null, logger),
       authenticate,
       limits,
     }),
@@ -161,6 +214,23 @@ export function createApp(deps: AppDeps): Express {
     async () => (await runner?.supportedLanguages()) ?? null,
   );
   v1.use("/problems", createProblemsRouter(problems, authenticate));
+
+  const groqHintService = new GroqHintService({
+    apiKey: env.GROQ_API_KEY,
+    model: env.GROQ_MODEL,
+    timeoutMs: env.AI_TIMEOUT_MS,
+    ...(deps.groqHintClient ? { client: deps.groqHintClient } : {}),
+    logger,
+  });
+  v1.use(
+    "/problems",
+    createHintsRouter({
+      service: new HintsService(prisma, groqHintService),
+      authenticate,
+      limits,
+    }),
+  );
+
   v1.use("/", createCatalogRouter(problems, authenticate));
 
   app.use("/api/v1", requireAssertion(env.API_SHARED_SECRET), express.json({ limit: "256kb" }), v1);

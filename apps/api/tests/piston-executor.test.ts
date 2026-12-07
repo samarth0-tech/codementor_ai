@@ -301,4 +301,81 @@ describe("PistonExecutor", () => {
     expect(outcome.compileOutput).toBe("error: undefined identifier");
     expect(outcome.compileOutput).not.toContain("\u001b[");
   });
+
+  it("isolates debug stdout from __RESULT__: marker when resultReturnType is set", async () => {
+    const client = new MockPistonClient(() => ({
+      language: "python",
+      version: "3.12.0",
+      run: {
+        stdout: "debug log line\n\n__RESULT__:[0,1]\n",
+        stderr: "",
+        output: "",
+        code: 0,
+        signal: null,
+      },
+    }));
+    const executor = new PistonExecutor(client);
+    const outcome = await executor.execute({
+      language: "PYTHON",
+      sourceCode: "class Solution: pass",
+      cases: [{ testCaseId: "1", input: '{"nums":[2,7],"target":9}', expectedOutput: "[0,1]" }],
+      timeLimitMs: 2000,
+      memoryLimitKb: 64_000,
+      resultReturnType: "int[]",
+    });
+    expect(outcome.results[0]?.verdict).toBe("ACCEPTED");
+    expect(outcome.results[0]?.actualOutput).toBe("[0,1]");
+    expect(outcome.results[0]?.stdout).toBe("debug log line");
+  });
+
+  it("detects Java single-file compilation errors from run.stderr", async () => {
+    const client = new MockPistonClient(() => ({
+      language: "java",
+      version: "15.0.2",
+      run: {
+        stdout: "",
+        stderr: "Main.java:5: error: ';' expected\n1 error\nerror: compilation failed\n",
+        output: "",
+        code: 1,
+        signal: null,
+      },
+    }));
+    const executor = new PistonExecutor(client);
+    const outcome = await executor.execute({
+      language: "JAVA",
+      sourceCode: "class Solution {}",
+      cases: [{ testCaseId: "1", input: "{}", expectedOutput: "0" }],
+      timeLimitMs: 2000,
+      memoryLimitKb: 64_000,
+    });
+    expect(outcome.compileOutput).toContain("error: ';' expected");
+    expect(outcome.results).toEqual([]);
+  });
+
+  it("captures Piston wall_time/cpu_time and memory into timeMs and memoryKb", async () => {
+    const client = new MockPistonClient(() => ({
+      language: "python",
+      version: "3.12.0",
+      run: {
+        stdout: "3\n",
+        stderr: "",
+        output: "3\n",
+        code: 0,
+        signal: null,
+        wall_time: 87,
+        cpu_time: 42,
+        memory: 20480_000,
+      },
+    }));
+    const executor = new PistonExecutor(client);
+    const outcome = await executor.execute({
+      language: "PYTHON",
+      sourceCode: "print(3)",
+      cases: [{ testCaseId: "1", input: "", expectedOutput: "3" }],
+      timeLimitMs: 2000,
+      memoryLimitKb: 64_000,
+    });
+    expect(outcome.results[0]?.timeMs).toBe(87);
+    expect(outcome.results[0]?.memoryKb).toBe(20000);
+  });
 });

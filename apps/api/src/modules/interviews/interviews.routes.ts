@@ -20,6 +20,11 @@ export function createInterviewsRouter({ service, authenticate, limits }: Deps):
   const router = Router();
   router.use(authenticate);
 
+  const ipLimit = createLimiter({
+    ...limits.aiAndExecutionIp,
+    keyBy: "client",
+    message: "Too many interview AI requests from this IP. Please try again in a few minutes.",
+  });
   const createLimit = createLimiter({ ...limits.interviewCreate, keyBy: "user" });
   const answerLimit = createLimiter({ ...limits.interviewAnswer, keyBy: "user" });
   // The userId ALWAYS comes from the verified identity (req.user), never from the request body.
@@ -31,7 +36,7 @@ export function createInterviewsRouter({ service, authenticate, limits }: Deps):
     res.json(await service.list(me(req), page, limit));
   });
 
-  router.post("/", createLimit, validateBody(createInterviewSchema), async (req, res) => {
+  router.post("/", ipLimit, createLimit, validateBody(createInterviewSchema), async (req, res) => {
     const interview = await service.create(me(req), req.body as CreateInterviewInput);
     res.status(201).json({ interview });
   });
@@ -40,17 +45,23 @@ export function createInterviewsRouter({ service, authenticate, limits }: Deps):
     res.json({ interview: await service.get(me(req), id(req)) });
   });
 
-  router.post("/:id/answers", answerLimit, validateBody(submitAnswerSchema), async (req, res) => {
-    res.json({
-      interview: await service.submitAnswer(me(req), id(req), req.body as SubmitAnswerInput),
-    });
-  });
+  router.post(
+    "/:id/answers",
+    ipLimit,
+    answerLimit,
+    validateBody(submitAnswerSchema),
+    async (req, res) => {
+      res.json({
+        interview: await service.submitAnswer(me(req), id(req), req.body as SubmitAnswerInput),
+      });
+    },
+  );
 
-  router.post("/:id/retry", answerLimit, async (req, res) => {
+  router.post("/:id/retry", ipLimit, answerLimit, async (req, res) => {
     res.json({ interview: await service.retry(me(req), id(req)) });
   });
 
-  router.post("/:id/complete", answerLimit, async (req, res) => {
+  router.post("/:id/complete", ipLimit, answerLimit, async (req, res) => {
     res.json({ interview: await service.complete(me(req), id(req)) });
   });
 

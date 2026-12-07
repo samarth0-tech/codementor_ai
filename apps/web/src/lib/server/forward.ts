@@ -29,8 +29,11 @@ export type RouteKind = "public" | "blocked" | "private";
  * - private: everything else; needs a signed-in user.
  */
 export function classifyRoute(method: string, path: string): RouteKind {
-  if (path === "auth/verify-credentials") return "blocked";
+  if (path === "auth/verify-credentials" || path === "auth/google" || path === "auth/demo") {
+    return "blocked";
+  }
   if (method === "POST" && path === "auth/register") return "public";
+  if (method === "GET" && /^assessments\/shared\/[A-Za-z0-9_-]{8,64}$/.test(path)) return "public";
   return "private";
 }
 

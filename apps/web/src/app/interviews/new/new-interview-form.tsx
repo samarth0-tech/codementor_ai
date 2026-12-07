@@ -2,24 +2,24 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { DIFFICULTIES, createInterviewSchema, type InterviewDetail } from "@codementor/shared";
+import {
+  DIFFICULTIES,
+  createInterviewSchema,
+  type Difficulty,
+  type InterviewDetail,
+} from "@codementor/shared";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
+import { experienceToDifficulty, usePracticePreferences } from "@/lib/use-practice-preferences";
 
 const select =
   "block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900";
-const TOPIC_IDEAS = [
-  "JavaScript closures",
-  "SQL joins and indexes",
-  "REST API design",
-  "Operating systems",
-  "Data structures",
-];
+const CORE_CS_TOPICS = ["DBMS", "Operating Systems", "Computer Networks", "System Design"];
 
 function describe(error: unknown): { message: string; activeId?: string } {
   if (error instanceof ApiError) {
@@ -41,13 +41,24 @@ function describe(error: unknown): { message: string; activeId?: string } {
 import { ResumeUploader } from "@/components/interviews/resume-uploader";
 import type { ResumeDetailDto, ResumeSummaryDto } from "@codementor/shared";
 
-export function NewInterviewForm() {
+export function NewInterviewForm({ initialTopic }: { initialTopic?: string | undefined }) {
   const router = useRouter();
+  const { preferences } = usePracticePreferences();
+  const mappedDifficulty = experienceToDifficulty(preferences.experienceLevel);
+
   const [mode, setMode] = useState<"TOPIC" | "RESUME">("TOPIC");
+  const [topic, setTopic] = useState(initialTopic ?? "");
+  const [difficultyOverride, setDifficultyOverride] = useState<Difficulty | null>(null);
+  const difficulty = difficultyOverride ?? mappedDifficulty;
   const [selectedResume, setSelectedResume] = useState<ResumeDetailDto | ResumeSummaryDto | null>(
     null,
   );
   const [fieldError, setFieldError] = useState<string | null>(null);
+
+  const quickTopicPills = useMemo(() => {
+    const merged = [...preferences.targetTopics, ...CORE_CS_TOPICS];
+    return [...new Set(merged)];
+  }, [preferences.targetTopics]);
 
   const create = useMutation({
     mutationFn: (body: unknown) => api.post<{ interview: InterviewDetail }>("/interviews", body),
@@ -64,15 +75,16 @@ export function NewInterviewForm() {
     }
 
     const topicValue =
-      String(form.get("topic") || "").trim() ||
+      topic.trim() ||
       (selectedResume
         ? `${selectedResume.skills.slice(0, 3).join(", ") || "Full Stack"} (Resume-based)`
         : "Technical Interview");
 
     const parsed = createInterviewSchema.safeParse({
       type: mode,
+      format: "MCQ",
       topic: topicValue,
-      difficulty: form.get("difficulty"),
+      difficulty,
       questionCount: Number(form.get("questionCount")),
       durationMinutes: Number(form.get("durationMinutes")),
       ...(mode === "RESUME" && selectedResume ? { resumeId: selectedResume.id } : {}),
@@ -152,29 +164,55 @@ export function NewInterviewForm() {
           </div>
         ) : null}
 
-        <Input
-          label={mode === "RESUME" ? "Focus Topic or Domain (Optional)" : "Topic"}
-          name="topic"
-          list="topic-ideas"
-          placeholder={
-            mode === "RESUME"
-              ? "e.g. Distributed Systems (or leave blank to use resume skills)"
-              : "e.g. JavaScript closures"
-          }
-          maxLength={80}
-          required={mode === "TOPIC"}
-          {...(fieldError ? { error: fieldError } : {})}
-        />
-        <datalist id="topic-ideas">
-          {TOPIC_IDEAS.map((t) => (
-            <option key={t} value={t} />
-          ))}
-        </datalist>
+        <div className="space-y-2">
+          <Input
+            label={mode === "RESUME" ? "Focus Topic or Domain (Optional)" : "Topic"}
+            name="topic"
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            placeholder={
+              mode === "RESUME"
+                ? "e.g. Distributed Systems (or leave blank to use resume skills)"
+                : "e.g. System Design, JavaScript, DSA"
+            }
+            maxLength={80}
+            required={mode === "TOPIC"}
+            {...(fieldError ? { error: fieldError } : {})}
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium text-fg-muted">Quick select:</span>
+            {quickTopicPills.map((pill) => {
+              const active = topic.trim().toLowerCase() === pill.toLowerCase();
+              return (
+                <button
+                  key={pill}
+                  type="button"
+                  onClick={() => {
+                    setTopic(pill);
+                    setFieldError(null);
+                  }}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    active
+                      ? "border-indigo-500 bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
+                      : "border-border bg-muted/60 text-fg-muted hover:border-indigo-400 hover:text-fg"
+                  }`}
+                >
+                  {pill}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
           <label className="space-y-1 text-sm font-medium">
             Difficulty
-            <select name="difficulty" defaultValue="MEDIUM" className={select}>
+            <select
+              name="difficulty"
+              value={difficulty}
+              onChange={(e) => setDifficultyOverride(e.target.value as Difficulty)}
+              className={select}
+            >
               {DIFFICULTIES.map((d) => (
                 <option key={d} value={d}>
                   {d.charAt(0) + d.slice(1).toLowerCase()}
@@ -205,8 +243,8 @@ export function NewInterviewForm() {
         </div>
 
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Follow-up questions are extra: the interviewer may dig deeper (or simplify) based on your
-          answers.
+          Groq AI generates scenario-based trade-off and code-snippet MCQs with instant feedback and
+          a weak-area breakdown.
         </p>
 
         <Button type="submit" className="w-full" disabled={create.isPending}>

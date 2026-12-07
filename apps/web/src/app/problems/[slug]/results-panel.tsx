@@ -3,6 +3,7 @@ import {
   TONE_CLASS,
   VERDICT_LABEL,
   formatMemory,
+  formatSampleInput,
   formatTime,
   verdictTone,
 } from "@/lib/submission-ui";
@@ -93,7 +94,7 @@ export function ResultsPanel({
                 <div className="mt-2 grid gap-2 sm:grid-cols-3">
                   <div>
                     <p className="mb-1 text-xs text-slate-500">Input</p>
-                    <pre className={pre}>{r.input}</pre>
+                    <pre className={pre}>{formatSampleInput(r.input ?? "")}</pre>
                   </div>
                   <div>
                     <p className="mb-1 text-xs text-slate-500">Expected</p>
@@ -101,7 +102,15 @@ export function ResultsPanel({
                   </div>
                   <div>
                     <p className="mb-1 text-xs text-slate-500">Your output</p>
-                    <pre className={pre}>{r.stdout ?? ""}</pre>
+                    <pre className={pre}>
+                      {r.actualOutput !== undefined ? (r.actualOutput ?? "") : (r.stdout ?? "")}
+                    </pre>
+                    {r.actualOutput !== undefined && r.stdout && r.stdout.trim().length > 0 ? (
+                      <div className="mt-1.5">
+                        <p className="mb-1 text-xs text-slate-500">Stdout</p>
+                        <pre className={pre}>{r.stdout}</pre>
+                      </div>
+                    ) : null}
                     {r.stderr ? (
                       <pre className={`${pre} mt-1 text-red-700 dark:text-red-300`}>{r.stderr}</pre>
                     ) : null}

@@ -73,6 +73,32 @@ export class FakeAiProvider implements AiProvider {
         return JSON.stringify({ slots });
       }
       case "QUESTION": {
+        if (m["mode"] === "MCQ") {
+          const count = Number(m["questionCount"] ?? 5);
+          const topic = str(m["topic"]) || "Software Engineering";
+          const diffRaw = str(m["difficulty"]) || "MEDIUM";
+          const diff = diffRaw === "EASY" ? "Easy" : diffRaw === "HARD" ? "Hard" : "Medium";
+          const questions = Array.from({ length: count }, (_, i) => ({
+            id: `q${i + 1}`,
+            topic: `${topic} #${i + 1}`,
+            difficulty: diff,
+            question: `Scenario ${i + 1}: Which behavior or trade-off best applies to ${topic} in this situation?`,
+            codeSnippet:
+              i % 2 === 1
+                ? `function check(items) {\n  return items.filter(Boolean).length;\n}`
+                : null,
+            codeLanguage: i % 2 === 1 ? "javascript" : null,
+            options: [
+              { key: "A", text: `Option A: Optimal approach for scenario ${i + 1}` },
+              { key: "B", text: `Option B: Common misconception for scenario ${i + 1}` },
+              { key: "C", text: `Option C: Suboptimal trade-off for scenario ${i + 1}` },
+              { key: "D", text: `Option D: Edge-case pitfall for scenario ${i + 1}` },
+            ],
+            correctOption: "A",
+            explanation: `Option A is correct because it handles the core constraint in scenario ${i + 1}. Options B, C, and D overlook edge cases or complexity bounds.`,
+          }));
+          return JSON.stringify({ questions });
+        }
         const slot = (m["slot"] ?? {}) as { topic?: string; focus?: string };
         const n = Number(m["slotIndex"] ?? 0) + 1;
         return JSON.stringify({
@@ -145,12 +171,55 @@ export class FakeAiProvider implements AiProvider {
         });
       }
       case "REPORT":
+        if (m["mode"] === "MCQ_SUMMARY") {
+          return JSON.stringify({
+            summary: `You scored ${String(m["correctCount"])}/${String(m["totalCount"])} (${String(m["accuracyPercentage"])}%) on ${str(m["topic"])}.`,
+            strengths: ["Solid grasp of fundamental concepts"],
+            weaknesses: ["Review the missed scenario trade-offs"],
+            recommendations: ["Practice a follow-up MCQ round focused on missed topics"],
+          });
+        }
         return JSON.stringify({
           summary: `You completed an interview on ${str(m["topic"])} and scored ${String(m["overall"])}/100 (${str(m["band"])}).`,
           strengths: ["Clear effort on every question"],
           weaknesses: ["Some answers lacked depth"],
           recommendations: ["Review the weakest sub-topics and practise explaining them aloud"],
         });
+      case "ASSESSMENT_SCORECARD": {
+        const overall = Number(m["overallScore"] ?? 75);
+        const verdict =
+          overall >= 85
+            ? "Strong Hire"
+            : overall >= 70
+              ? "Hire"
+              : overall >= 50
+                ? "Lean Hire"
+                : "No Hire";
+        return JSON.stringify({
+          verdict,
+          overallScore: overall,
+          sectionSummary: {
+            mcqScore: str(m["mcqScore"]) || "4/5",
+            problem1: str(m["p1Summary"]) || "ACCEPTED (5/5 cases)",
+            problem2: str(m["p2Summary"]) || "ACCEPTED (5/5 cases)",
+            timeTakenMinutes: Number(m["timeTakenMinutes"] ?? 30),
+          },
+          strengths: [
+            "Demonstrated consistent problem-solving structure across timed sections",
+            "Handled core test cases cleanly",
+          ],
+          gapsAndRedFlags:
+            Number(m["tabSwitches"] ?? 0) > 2
+              ? [`Observed ${String(m["tabSwitches"])} tab switches during the timed session`]
+              : ["Watch boundary inputs and edge cases on harder problems"],
+          hiringCommitteeNote: `The candidate achieved ${overall}/100 across the MCQ and coding sections in ${String(m["timeTakenMinutes"] ?? 30)} minutes, yielding a ${verdict} recommendation.`,
+          actionPlan: [
+            "Review missed MCQ conceptual trade-offs and explanations.",
+            "Re-implement failed or partial coding solutions focusing on edge cases.",
+            "Run another timed 45-minute OA sprint to build speed under pressure.",
+          ],
+        });
+      }
       case "RESUME_PARSE":
         return JSON.stringify({
           skills: ["TypeScript", "Node.js", "React", "PostgreSQL", "System Design"],

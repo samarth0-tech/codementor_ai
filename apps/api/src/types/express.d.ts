@@ -8,7 +8,7 @@ declare global {
       /** Set by requireAssertion: proves the request came from our Next.js server. */
       assertion?: AssertionClaims;
       /** Set by authenticate: the user loaded from the database. Role comes from the DB. */
-      user?: { id: string; email: string; name: string; role: Role };
+      user?: { id: string; email: string; name: string; role: Role; avatarUrl?: string | null };
     }
   }
 }

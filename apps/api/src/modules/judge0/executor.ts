@@ -1,6 +1,7 @@
 import type { Language, Verdict } from "@codementor/shared";
 import type { Logger } from "../../lib/logger.js";
 import { outputsMatch } from "../submissions/compare.js";
+import { extractDriverResult } from "../submissions/driver-generator.js";
 import {
   ExecutionError,
   type CaseOutcome,
@@ -110,12 +111,24 @@ export class Judge0Executor implements CodeExecutor {
         const testCase = request.cases[i] as ExecutionRequest["cases"][number];
         const kind = interpretStatus(r.statusId);
         const base = { testCaseId: testCase.testCaseId, timeMs: r.timeMs, memoryKb: r.memoryKb };
-        const stdout = truncate(r.stdout ?? "", MAX_CAPTURE_CHARS);
+        const rawStdout = r.stdout ?? "";
+        let actualOutput: string | null;
+        let stdout: string | null;
+        if (request.resultReturnType) {
+          const extracted = extractDriverResult(rawStdout, request.resultReturnType);
+          actualOutput = truncate(extracted.actualOutput, MAX_CAPTURE_CHARS);
+          stdout = extracted.debugStdout
+            ? truncate(extracted.debugStdout, MAX_CAPTURE_CHARS)
+            : null;
+        } else {
+          stdout = truncate(rawStdout, MAX_CAPTURE_CHARS);
+          actualOutput = stdout;
+        }
         const stderr = r.stderr ?? r.message ?? null;
         let verdict: Verdict;
         switch (kind) {
           case "OK":
-            verdict = outputsMatch(testCase.expectedOutput, r.stdout ?? "")
+            verdict = outputsMatch(testCase.expectedOutput, actualOutput ?? "")
               ? "ACCEPTED"
               : "WRONG_ANSWER";
             break;
@@ -131,6 +144,9 @@ export class Judge0Executor implements CodeExecutor {
         return {
           ...base,
           verdict,
+          ...(request.resultReturnType
+            ? { actualOutput: verdict === "TIME_LIMIT" ? null : actualOutput }
+            : {}),
           stdout: verdict === "TIME_LIMIT" ? null : stdout,
           stderr: stderr === null ? null : truncate(stderr, MAX_CAPTURE_CHARS),
         };

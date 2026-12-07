@@ -80,6 +80,52 @@ describe.skipIf(!hasDb)("problems API and seeding", () => {
       expect(search.body.data.map((p: { slug: string }) => p.slug)).toEqual(["number-of-islands"]);
     });
 
+    it("computes SOLVED/ATTEMPTED/UNSOLVED per user and filters by status", async () => {
+      const user = await prisma.user.findFirstOrThrow({ where: { email: "s@example.com" } });
+      const twoSum = await prisma.problem.findUniqueOrThrow({ where: { slug: "two-sum" } });
+      const coinChange = await prisma.problem.findUniqueOrThrow({
+        where: { slug: "coin-change" },
+      });
+
+      await prisma.submission.createMany({
+        data: [
+          {
+            userId: user.id,
+            problemId: twoSum.id,
+            language: "PYTHON",
+            sourceCode: "pass",
+            mode: "SUBMIT",
+            status: "COMPLETED",
+            verdict: "ACCEPTED",
+            executor: "piston",
+          },
+          {
+            userId: user.id,
+            problemId: coinChange.id,
+            language: "PYTHON",
+            sourceCode: "pass",
+            mode: "SUBMIT",
+            status: "COMPLETED",
+            verdict: "WRONG_ANSWER",
+            executor: "piston",
+          },
+        ],
+      });
+
+      const solved = await get("/problems?status=SOLVED");
+      expect(solved.body.data.map((p: { slug: string }) => p.slug)).toEqual(["two-sum"]);
+      expect(solved.body.data[0].status).toBe("SOLVED");
+
+      const attempted = await get("/problems?status=ATTEMPTED");
+      expect(attempted.body.data.map((p: { slug: string }) => p.slug)).toEqual(["coin-change"]);
+      expect(attempted.body.data[0].status).toBe("ATTEMPTED");
+
+      const unsolved = await get("/problems?status=UNSOLVED&limit=50");
+      const unsolvedSlugs = unsolved.body.data.map((p: { slug: string }) => p.slug);
+      expect(unsolvedSlugs).not.toContain("two-sum");
+      expect(unsolvedSlugs).not.toContain("coin-change");
+    });
+
     it("hides DRAFT and ARCHIVED problems", async () => {
       await prisma.problem.update({ where: { slug: "two-sum" }, data: { status: "DRAFT" } });
       await prisma.problem.update({ where: { slug: "coin-change" }, data: { status: "ARCHIVED" } });
@@ -108,9 +154,9 @@ describe.skipIf(!hasDb)("problems API and seeding", () => {
       expect(p).toMatchObject({ slug: "two-sum", difficulty: "EASY", timeLimitMs: 2000 });
       expect(p.samples).toHaveLength(2);
       expect(p.samples[0]).toEqual({
-        input: "4 9\n2 7 11 15\n",
-        expectedOutput: "0 1",
-        explanation: "2 + 7 = 9",
+        input: JSON.stringify({ nums: [2, 7, 11, 15], target: 9 }),
+        expectedOutput: "[0,1]",
+        explanation: "nums[0] + nums[1] == 9, so return [0, 1].",
       });
       expect(Object.keys(p.starterCode).sort()).toEqual([
         "C",
@@ -119,6 +165,21 @@ describe.skipIf(!hasDb)("problems API and seeding", () => {
         "JAVASCRIPT",
         "PYTHON",
       ]);
+    });
+
+    it("returns FUNCTION executionMode and LeetCode-style starter code for binary-search", async () => {
+      const res = await get("/problems/binary-search");
+      expect(res.status).toBe(200);
+      const p = res.body.problem;
+      expect(p.executionMode).toBe("FUNCTION");
+      expect(p.functionMetadata).toMatchObject({
+        functionName: "search",
+        className: "Solution",
+        returnType: "int",
+      });
+      expect(p.starterCode.JAVA).toContain("class Solution");
+      expect(p.starterCode.JAVA).toContain("public int search(int[] nums, int target)");
+      expect(p.starterCode.JAVA).not.toContain("public class Main");
     });
 
     it("NEVER exposes hidden test cases", async () => {

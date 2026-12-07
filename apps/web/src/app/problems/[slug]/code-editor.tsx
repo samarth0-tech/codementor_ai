@@ -1,64 +1,65 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 import type { OnMount } from "@monaco-editor/react";
+import { useTheme } from "@/components/theme-provider";
 
-// Monaco is large, so it is loaded only in the browser, only when this component renders.
-// (By default it fetches its files from a CDN; keep that in mind if a strict CSP is added.)
 const Monaco = dynamic(() => import("@monaco-editor/react").then((m) => m.default), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[460px] items-center justify-center text-sm text-slate-500">
+    <div className="flex h-[460px] items-center justify-center bg-card text-sm text-fg-muted">
       Loading editor...
     </div>
   ),
 });
 
-const query = "(prefers-color-scheme: dark)";
-function subscribeToScheme(onChange: () => void) {
-  const media = window.matchMedia(query);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-}
-
 interface CodeEditorProps {
   value: string;
   onChange: (value: string) => void;
-  /** Monaco's id for the language, e.g. "python", "cpp". */
   monacoLanguage: string;
-  /** Called on Ctrl/Cmd + Enter. */
+  fontSize?: number;
+  height?: string;
   onRun: () => void;
+  onSubmit?: () => void;
 }
 
-export function CodeEditor({ value, onChange, monacoLanguage, onRun }: CodeEditorProps) {
-  const dark = useSyncExternalStore(
-    subscribeToScheme,
-    () => window.matchMedia(query).matches,
-    () => false,
-  );
+export function CodeEditor({
+  value,
+  onChange,
+  monacoLanguage,
+  fontSize = 14,
+  height = "460px",
+  onRun,
+  onSubmit,
+}: CodeEditorProps) {
+  const { resolvedTheme } = useTheme();
 
-  // Monaco registers the shortcut once, so it must call the LATEST onRun, not the first one.
   const runRef = useRef(onRun);
+  const submitRef = useRef(onSubmit);
   useEffect(() => {
     runRef.current = onRun;
+    submitRef.current = onSubmit;
   });
 
   const handleMount: OnMount = (editor, monaco) => {
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => runRef.current());
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Shift | monaco.KeyCode.Enter, () =>
+      submitRef.current?.(),
+    );
   };
 
   return (
     <Monaco
-      height="460px"
+      height={height}
       language={monacoLanguage}
       value={value}
-      theme={dark ? "vs-dark" : "light"}
+      theme={resolvedTheme === "dark" ? "vs-dark" : "light"}
       onChange={(next) => onChange(next ?? "")}
       onMount={handleMount}
       options={{
         minimap: { enabled: false },
-        fontSize: 14,
+        fontSize,
         tabSize: 4,
         automaticLayout: true,
         scrollBeyondLastLine: false,

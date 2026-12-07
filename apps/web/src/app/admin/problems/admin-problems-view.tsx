@@ -1,12 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import type { AdminProblemSummary, Difficulty } from "@codementor/shared";
-import { Card } from "@/components/ui/card";
-import { Button, ButtonLink } from "@/components/ui/button";
+import type { AdminProblemSummary, ProblemStatus } from "@codementor/shared";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { DifficultyBadge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { SearchIcon } from "@/components/ui/icons";
 import { api } from "@/lib/api/client";
+import { useDebounce } from "@/lib/hooks";
 
 interface Props {
   initialProblems: AdminProblemSummary[];
@@ -18,15 +22,31 @@ interface Props {
   };
 }
 
+function statusBadge(status: ProblemStatus) {
+  if (status === "PUBLISHED") {
+    return "bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60";
+  }
+  if (status === "DRAFT") {
+    return "bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60";
+  }
+  return "bg-muted text-fg-muted border-border";
+}
+
 export function AdminProblemsView({ initialProblems, initialMeta }: Props) {
   const [problems, setProblems] = useState<AdminProblemSummary[]>(initialProblems);
   const [meta, setMeta] = useState(initialMeta);
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebounce(search, 300);
   const [difficultyFilter, setDifficultyFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [bulkReport, setBulkReport] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  const [pendingDelete, setPendingDelete] = useState<AdminProblemSummary | null>(null);
+  const [pendingBulkArchive, setPendingBulkArchive] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
 
   async function fetchProblems(params: {
     page?: number;
@@ -51,296 +71,295 @@ export function AdminProblemsView({ initialProblems, initialMeta }: Props) {
       setProblems(res.data);
       setMeta(res.meta);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to load problems";
-      setErrorMsg(msg);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load problems");
     } finally {
       setLoading(false);
     }
   }
 
-  function handleSearchSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    void fetchProblems({
-      page: 1,
-      search,
-      difficulty: difficultyFilter,
-      status: statusFilter,
-    });
-  }
+  useEffect(() => {
+    let cancelled = false;
+    const q = new URLSearchParams();
+    q.set("page", "1");
+    if (debouncedSearch) q.set("search", debouncedSearch);
+    if (difficultyFilter !== "ALL") q.set("difficulty", difficultyFilter);
+    if (statusFilter !== "ALL") q.set("status", statusFilter);
 
-  async function handleDeleteProblem(p: AdminProblemSummary) {
-    const confirmMsg =
-      p.submissionCount > 0
-        ? `"${p.title}" has ${p.submissionCount} student submissions. Deleting it will safely archive it to preserve submission history. Continue?`
-        : `Are you sure you want to permanently delete "${p.title}"?`;
+    api
+      .get<{
+        data: AdminProblemSummary[];
+        meta: { total: number; page: number; limit: number; totalPages: number };
+      }>(`/admin/problems?${q.toString()}`)
+      .then((res) => {
+        if (!cancelled) {
+          setProblems(res.data);
+          setMeta(res.meta);
+          setErrorMsg(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setErrorMsg(err instanceof Error ? err.message : "Failed to load problems");
+        }
+      });
 
-    if (!window.confirm(confirmMsg)) return;
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedSearch, difficultyFilter, statusFilter]);
 
-    setDeletingId(p.id);
+  async function confirmDeleteSingle() {
+    if (!pendingDelete) return;
+    setBusyAction(true);
     setErrorMsg(null);
     try {
-      await api.delete(`/admin/problems/${p.id}`);
-      // Refresh list
-      void fetchProblems({
+      await api.delete(`/admin/problems/${pendingDelete.id}`);
+      setPendingDelete(null);
+      await fetchProblems({
         page: meta.page,
         search,
         difficulty: difficultyFilter,
         status: statusFilter,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to delete problem";
-      setErrorMsg(msg);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to delete problem");
     } finally {
-      setDeletingId(null);
+      setBusyAction(false);
     }
   }
 
-  return (
-    <div className="space-y-6">
-      {/* Top Action & Filter Toolbar */}
-      <Card className="p-4">
-        <form
-          onSubmit={handleSearchSubmit}
-          className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+  async function confirmBulkArchive() {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    setBusyAction(true);
+    setBulkReport(null);
+    setErrorMsg(null);
+
+    let succeeded = 0;
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        await api.patch(`/admin/problems/${id}/status`, { status: "ARCHIVED" });
+        succeeded++;
+      } catch {
+        failed++;
+      }
+    }
+
+    setBusyAction(false);
+    setPendingBulkArchive(false);
+    setSelectedIds(new Set());
+    setBulkReport(`Bulk archive finished: ${succeeded} archived, ${failed} failed.`);
+    await fetchProblems({
+      page: meta.page,
+      search,
+      difficulty: difficultyFilter,
+      status: statusFilter,
+    });
+  }
+
+  function handleExportSelected() {
+    const selected = problems.filter((p) => selectedIds.has(p.id));
+    const blob = new Blob([JSON.stringify(selected, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "codementor-problems-export.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const columns: DataTableColumn<AdminProblemSummary>[] = [
+    {
+      key: "title",
+      header: "Problem",
+      sortValue: (p) => p.title.toLowerCase(),
+      render: (p) => (
+        <div className="space-y-0.5">
+          <Link
+            href={`/admin/problems/${p.id}/edit`}
+            className="font-medium text-fg hover:text-accent hover:underline"
+          >
+            {p.title}
+          </Link>
+          <p className="font-mono text-[11px] text-fg-muted">{p.slug}</p>
+        </div>
+      ),
+    },
+    {
+      key: "difficulty",
+      header: "Difficulty",
+      render: (p) => <DifficultyBadge difficulty={p.difficulty} />,
+    },
+    {
+      key: "status",
+      header: "Status",
+      sortValue: (p) => p.status,
+      render: (p) => (
+        <span
+          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${statusBadge(
+            p.status,
+          )}`}
         >
-          <div className="flex flex-1 items-center gap-2">
+          {p.status}
+        </span>
+      ),
+    },
+    {
+      key: "submissions",
+      header: "Submissions",
+      sortValue: (p) => p.submissionCount,
+      render: (p) => <span className="font-mono text-xs text-fg-muted">{p.submissionCount}</span>,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      render: (p) => (
+        <div className="inline-flex items-center gap-2">
+          <Link
+            href={`/admin/problems/${p.id}/edit`}
+            className="text-xs font-medium text-accent hover:underline"
+          >
+            Edit
+          </Link>
+          <button
+            type="button"
+            onClick={() => setPendingDelete(p)}
+            className="text-xs font-medium text-danger hover:underline"
+          >
+            {p.submissionCount > 0 ? "Archive" : "Delete"}
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  const toolbar = (
+    <div className="space-y-3">
+      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-1 flex-wrap items-center gap-2.5">
+          <div className="relative w-full sm:w-64">
+            <SearchIcon className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-fg-muted" />
             <input
-              type="text"
+              type="search"
               aria-label="Search problems by title or slug"
-              placeholder="Search problems by title or slug..."
+              placeholder="Search title or slug..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="max-w-md rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              className="w-full rounded-md border border-border bg-app py-1.5 pl-8 pr-3 text-sm text-fg placeholder:text-fg-muted focus:border-accent focus:outline-none"
             />
-            <Button type="submit" variant="secondary" disabled={loading} className="text-xs">
-              Search
+          </div>
+
+          <select
+            aria-label="Filter by difficulty"
+            value={difficultyFilter}
+            onChange={(e) => setDifficultyFilter(e.target.value)}
+            className="rounded-md border border-border bg-app px-2.5 py-1.5 text-sm text-fg"
+          >
+            <option value="ALL">All difficulties</option>
+            <option value="EASY">Easy</option>
+            <option value="MEDIUM">Medium</option>
+            <option value="HARD">Hard</option>
+          </select>
+
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="rounded-md border border-border bg-app px-2.5 py-1.5 text-sm text-fg"
+          >
+            <option value="ALL">All statuses</option>
+            <option value="PUBLISHED">Published</option>
+            <option value="DRAFT">Draft</option>
+            <option value="ARCHIVED">Archived</option>
+          </select>
+        </div>
+
+        <span className="text-xs font-medium text-fg-muted">{meta.total} problems</span>
+      </div>
+
+      {selectedIds.size > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-active-nav/40 px-3 py-2 text-xs">
+          <span className="font-medium text-fg">{selectedIds.size} selected</span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={handleExportSelected}
+              className="px-2.5 py-1 text-xs"
+            >
+              Export JSON
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => setPendingBulkArchive(true)}
+              className="px-2.5 py-1 text-xs"
+            >
+              Archive Selected
             </Button>
           </div>
-
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 text-xs text-slate-500">
-              <label htmlFor="diff-filter" className="font-medium">
-                Difficulty:
-              </label>
-              <select
-                id="diff-filter"
-                value={difficultyFilter}
-                onChange={(e) => {
-                  setDifficultyFilter(e.target.value);
-                  void fetchProblems({
-                    page: 1,
-                    search,
-                    difficulty: e.target.value,
-                    status: statusFilter,
-                  });
-                }}
-                className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                <option value="ALL">All Difficulties</option>
-                <option value="EASY">Easy</option>
-                <option value="MEDIUM">Medium</option>
-                <option value="HARD">Hard</option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-xs text-slate-500">
-              <label htmlFor="prob-status-filter" className="font-medium">
-                Status:
-              </label>
-              <select
-                id="prob-status-filter"
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  void fetchProblems({
-                    page: 1,
-                    search,
-                    difficulty: difficultyFilter,
-                    status: e.target.value,
-                  });
-                }}
-                className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                <option value="ALL">All Statuses</option>
-                <option value="DRAFT">Draft</option>
-                <option value="PUBLISHED">Published</option>
-                <option value="ARCHIVED">Archived</option>
-              </select>
-            </div>
-
-            <ButtonLink href="/admin/problems/new" variant="primary" className="text-xs py-1 px-3">
-              + New Problem
-            </ButtonLink>
-          </div>
-        </form>
-      </Card>
-
-      {/* Error Message */}
-      {errorMsg && (
-        <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 dark:bg-rose-950/40 dark:border-rose-900 dark:text-rose-300">
-          {errorMsg}
         </div>
-      )}
+      ) : null}
+    </div>
+  );
 
-      {/* Problems Table */}
-      <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
-              <tr>
-                <th className="p-4 font-semibold">Problem</th>
-                <th className="p-4 font-semibold">Difficulty</th>
-                <th className="p-4 font-semibold">Status</th>
-                <th className="p-4 font-semibold">Topics</th>
-                <th className="p-4 font-semibold">Test Cases</th>
-                <th className="p-4 font-semibold">Usage</th>
-                <th className="p-4 font-semibold text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {problems.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-500">
-                    No problems found matching criteria.
-                  </td>
-                </tr>
-              ) : (
-                problems.map((p) => {
-                  const isDeleting = deletingId === p.id;
+  return (
+    <div className="space-y-4">
+      {errorMsg ? <Alert tone="error">{errorMsg}</Alert> : null}
+      {bulkReport ? <Alert tone="info">{bulkReport}</Alert> : null}
 
-                  return (
-                    <tr
-                      key={p.id}
-                      className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition"
-                    >
-                      <td className="p-4">
-                        <Link
-                          href={`/admin/problems/${p.id}/edit`}
-                          className="font-semibold text-slate-900 hover:text-indigo-600 dark:text-white dark:hover:text-indigo-400"
-                        >
-                          {p.title}
-                        </Link>
-                        <div className="text-xs text-slate-500 font-mono">{p.slug}</div>
-                      </td>
-                      <td className="p-4">
-                        <DifficultyBadge difficulty={p.difficulty as Difficulty} />
-                      </td>
-                      <td className="p-4">
-                        <span
-                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
-                            p.status === "PUBLISHED"
-                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                              : p.status === "DRAFT"
-                                ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                                : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
-                          }`}
-                        >
-                          {p.status}
-                        </span>
-                      </td>
-                      <td className="p-4">
-                        <div className="flex flex-wrap gap-1 max-w-xs">
-                          {p.topics.length > 0 ? (
-                            p.topics.map((t) => (
-                              <span
-                                key={t.slug}
-                                className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                              >
-                                {t.name}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="text-slate-400 text-xs">—</span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="p-4 text-xs text-slate-600 dark:text-slate-300">
-                        <span className="font-semibold">{p.testCaseCount} total</span>
-                        <div className="text-[11px] text-slate-400">
-                          {p.sampleTestCaseCount} sample
-                        </div>
-                      </td>
-                      <td className="p-4 text-xs text-slate-500">
-                        {p.submissionCount} submissions
-                      </td>
-                      <td className="p-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          {p.status === "PUBLISHED" && (
-                            <Link
-                              href={`/problems/${p.slug}`}
-                              target="_blank"
-                              className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 px-2 py-1"
-                            >
-                              View ↗
-                            </Link>
-                          )}
-                          <ButtonLink
-                            href={`/admin/problems/${p.id}/edit`}
-                            variant="secondary"
-                            className="text-xs py-1 px-2.5 h-auto"
-                          >
-                            Edit
-                          </ButtonLink>
-                          <Button
-                            variant="danger"
-                            disabled={isDeleting}
-                            onClick={() => void handleDeleteProblem(p)}
-                            className="text-xs py-1 px-2.5 h-auto"
-                          >
-                            {p.submissionCount > 0 ? "Archive" : "Delete"}
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+      <DataTable
+        data={problems}
+        columns={columns}
+        getRowId={(p) => p.id}
+        loading={loading}
+        selectable
+        selectedIds={selectedIds}
+        onSelectionChange={setSelectedIds}
+        toolbar={toolbar}
+        emptyTitle="No problems found"
+        emptyDescription="Create a new coding problem or adjust your filters."
+        pagination={{
+          page: meta.page,
+          totalPages: meta.totalPages,
+          totalItems: meta.total,
+          onPageChange: (nextPage) =>
+            void fetchProblems({
+              page: nextPage,
+              search,
+              difficulty: difficultyFilter,
+              status: statusFilter,
+            }),
+        }}
+      />
 
-        {/* Pagination */}
-        {meta.totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-200 p-4 dark:border-slate-800 text-xs text-slate-500">
-            <div>
-              Showing page <span className="font-semibold">{meta.page}</span> of{" "}
-              <span className="font-semibold">{meta.totalPages}</span> ({meta.total} problems)
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                disabled={meta.page <= 1 || loading}
-                onClick={() =>
-                  void fetchProblems({
-                    page: meta.page - 1,
-                    search,
-                    difficulty: difficultyFilter,
-                    status: statusFilter,
-                  })
-                }
-                className="text-xs py-1 px-3 h-auto"
-              >
-                Previous
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={meta.page >= meta.totalPages || loading}
-                onClick={() =>
-                  void fetchProblems({
-                    page: meta.page + 1,
-                    search,
-                    difficulty: difficultyFilter,
-                    status: statusFilter,
-                  })
-                }
-                className="text-xs py-1 px-3 h-auto"
-              >
-                Next
-              </Button>
-            </div>
-          </div>
-        )}
-      </Card>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={
+          pendingDelete && pendingDelete.submissionCount > 0
+            ? `Archive "${pendingDelete.title}"?`
+            : `Delete "${pendingDelete?.title ?? ""}"?`
+        }
+        description={
+          pendingDelete && pendingDelete.submissionCount > 0
+            ? `This problem has ${pendingDelete.submissionCount} student submissions. It will be safely archived to preserve history.`
+            : "This action permanently removes the problem and its test cases."
+        }
+        confirmLabel={pendingDelete && pendingDelete.submissionCount > 0 ? "Archive" : "Delete"}
+        busy={busyAction}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => void confirmDeleteSingle()}
+      />
+
+      <ConfirmDialog
+        open={pendingBulkArchive}
+        title={`Archive ${selectedIds.size} selected problem(s)?`}
+        description="Archived problems are hidden from the public student catalog while preserving existing submissions."
+        confirmLabel="Archive Selected"
+        busy={busyAction}
+        onCancel={() => setPendingBulkArchive(false)}
+        onConfirm={() => void confirmBulkArchive()}
+      />
     </div>
   );
 }

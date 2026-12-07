@@ -21,6 +21,8 @@ model User {
   id           String     @id @default(uuid()) @db.Uuid
   email        String     @unique
   passwordHash String?
+  googleId     String?    @unique
+  avatarUrl    String?
   name         String
   role         Role       @default(STUDENT)
   status       UserStatus @default(ACTIVE)
@@ -28,14 +30,16 @@ model User {
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  profile         StudentProfile?
-  problemsCreated Problem[]
-  interviews      Interview[]
-  aiCalls         AiCall[]
-  submissions     Submission[]
+  profile                StudentProfile?
+  problemsCreated        Problem[]
+  interviews             Interview[]
+  aiCalls                AiCall[]
+  submissions            Submission[]
   resumes                Resume[]
   notifications          Notification[]
   notificationPreference NotificationPreference?
+  hints                  ProblemHint[]
+  assessments            AssessmentSession[]
 }
 
 enum Difficulty {
@@ -56,6 +60,11 @@ enum Language {
   JAVA
   PYTHON
   JAVASCRIPT
+}
+
+enum ExecutionMode {
+  STDIN_STDOUT
+  FUNCTION
 }
 
 model StudentProfile {
@@ -79,27 +88,34 @@ model Topic {
 }
 
 model Problem {
-  id            String        @id @default(uuid()) @db.Uuid
-  slug          String        @unique
-  title         String
-  description   String
-  inputFormat   String        @default("")
-  outputFormat  String        @default("")
-  constraints   String        @default("")
-  difficulty    Difficulty
-  timeLimitMs   Int           @default(2000)
-  memoryLimitKb Int           @default(256000)
-  status        ProblemStatus @default(DRAFT)
-  version       Int           @default(1)
-  createdById   String?       @db.Uuid
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  id               String        @id @default(uuid()) @db.Uuid
+  slug             String        @unique
+  title            String
+  description      String        @db.Text
+  inputFormat      String        @default("")
+  outputFormat     String        @default("")
+  constraints      String        @default("")
+  difficulty       Difficulty
+  executionMode    ExecutionMode @default(STDIN_STDOUT)
+  functionName     String?
+  parameters       Json?
+  returnType       String?
+  functionMetadata Json?
+  timeLimitMs      Int           @default(2000)
+  memoryLimitKb    Int           @default(256000)
+  baselineHints    String[]      @default([])
+  status           ProblemStatus @default(DRAFT)
+  version          Int           @default(1)
+  createdById      String?       @db.Uuid
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
 
   createdBy   User?                @relation(fields: [createdById], references: [id], onDelete: SetNull)
   topics      ProblemTopic[]
   starterCode ProblemStarterCode[]
   testCases   TestCase[]
   submissions Submission[]
+  hints       ProblemHint[]
 
   @@index([status, difficulty])
 }
@@ -119,7 +135,7 @@ model ProblemStarterCode {
   id        String   @id @default(uuid()) @db.Uuid
   problemId String   @db.Uuid
   language  Language
-  code      String
+  code      String   @db.Text
 
   problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
 
@@ -157,6 +173,11 @@ enum InterviewType {
   MIXED
 }
 
+enum InterviewFormat {
+  MCQ
+  THEORY
+}
+
 enum InterviewStatus {
   IN_PROGRESS
   COMPLETED
@@ -180,6 +201,7 @@ enum AiFeature {
   CODE_REVIEW
   RESUME_PARSE
   RECOMMENDATION
+  ASSESSMENT_SCORECARD
 }
 
 enum AiCallStatus {
@@ -193,6 +215,7 @@ model Interview {
   id                   String          @id @default(uuid()) @db.Uuid
   userId               String          @db.Uuid
   type                 InterviewType   @default(TOPIC)
+  format               InterviewFormat @default(MCQ)
   topic                String
   difficulty           Difficulty
   status               InterviewStatus @default(IN_PROGRESS)
@@ -223,6 +246,13 @@ model InterviewQuestion {
   kind             QuestionKind
   parentQuestionId String?      @db.Uuid
   text             String
+  topic            String?
+  difficulty       Difficulty?
+  codeSnippet      String?      @db.Text
+  codeLanguage     String?
+  options          Json?
+  correctOption    String?
+  explanation      String?      @db.Text
   askedAt          DateTime     @default(now())
 
   interview Interview           @relation(fields: [interviewId], references: [id], onDelete: Cascade)
@@ -234,11 +264,13 @@ model InterviewQuestion {
 }
 
 model InterviewAnswer {
-  id           String   @id @default(uuid()) @db.Uuid
-  questionId   String   @unique @db.Uuid
-  text         String
-  timeTakenSec Int?
-  answeredAt   DateTime @default(now())
+  id             String   @id @default(uuid()) @db.Uuid
+  questionId     String   @unique @db.Uuid
+  text           String
+  selectedOption String?
+  isCorrect      Boolean?
+  timeTakenSec   Int?
+  answeredAt     DateTime @default(now())
 
   question   InterviewQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
   evaluation AnswerEvaluation?
@@ -261,20 +293,24 @@ model AnswerEvaluation {
 }
 
 model InterviewReport {
-  id               String   @id @default(uuid()) @db.Uuid
-  interviewId      String   @unique @db.Uuid
-  overallScore     Float
-  correctnessScore Float
-  depthScore       Float
-  clarityScore     Float
-  band             String
-  summary          String
-  strengths        Json
-  weaknesses       Json
-  recommendations  Json
-  aiNarrative      Boolean  @default(true)
-  rubricVersion    String
-  generatedAt      DateTime @default(now())
+  id                 String   @id @default(uuid()) @db.Uuid
+  interviewId        String   @unique @db.Uuid
+  overallScore       Float
+  correctnessScore   Float
+  depthScore         Float
+  clarityScore       Float
+  band               String
+  summary            String   @db.Text
+  strengths          Json
+  weaknesses         Json
+  recommendations    Json
+  topicBreakdown     Json?
+  correctCount       Int?
+  totalCount         Int?
+  accuracyPercentage Float?
+  aiNarrative        Boolean  @default(true)
+  rubricVersion      String
+  generatedAt        DateTime @default(now())
 
   interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
 }
@@ -325,19 +361,21 @@ model Submission {
   userId        String           @db.Uuid
   problemId     String           @db.Uuid
   language      Language
-  sourceCode    String
+  sourceCode    String           @db.Text
   mode          SubmissionMode
   status        SubmissionStatus @default(QUEUED)
   verdict       Verdict?
   passedCount   Int              @default(0)
   totalCount    Int              @default(0)
   maxTimeMs     Int?
+  runtimeMs     Int?
   maxMemoryKb   Int?
-  compileOutput String?
+  compileOutput String?          @db.Text
   /// A short, user-safe explanation when the run failed on OUR side (never internal details).
   errorMessage  String?
   /// Which engine produced the result: "mock" now, "judge0" from Phase 9.
   executor      String
+  hintsUsed     Int              @default(0)
   createdAt     DateTime         @default(now())
   completedAt   DateTime?
 
@@ -357,6 +395,7 @@ model SubmissionResult {
   submissionId String  @db.Uuid
   testCaseId   String  @db.Uuid
   verdict      Verdict
+  actualOutput String?
   stdout       String?
   stderr       String?
   timeMs       Int?
@@ -373,7 +412,7 @@ model SubmissionResult {
 model CodeReview {
   id                    String   @id @default(uuid()) @db.Uuid
   submissionId          String   @unique @db.Uuid
-  summary               String
+  summary               String   @db.Text
   correctnessRating     Int
   readabilityRating     Int
   maintainabilityRating Int
@@ -399,11 +438,11 @@ model Resume {
   fileSize      Int
   mimeType      String
   extractedText String   @db.Text
-  skills        Json     // string[]
-  technologies  Json     // string[]
-  projects      Json     // ResumeProject[]
-  experience    Json     // ResumeExperience[]
-  education     Json     // ResumeEducation[]
+  skills        Json // string[]
+  technologies  Json // string[]
+  projects      Json // ResumeProject[]
+  experience    Json // ResumeExperience[]
+  education     Json // ResumeEducation[]
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -412,7 +451,6 @@ model Resume {
 
   @@index([userId, createdAt])
 }
-
 
 enum NotificationType {
   INTERVIEW_COMPLETED
@@ -450,4 +488,61 @@ model NotificationPreference {
   updatedAt           DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ProblemHint {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  problemId String   @db.Uuid
+  level     Int
+  title     String
+  content   String   @db.Text
+  language  Language
+  model     String
+  provider  String   @default("groq")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, problemId, level])
+  @@index([userId, problemId])
+}
+
+enum AssessmentStatus {
+  IN_PROGRESS
+  COMPLETED
+  EXPIRED
+}
+
+enum AssessmentMode {
+  PROCTORED
+  AI_PAIR
+}
+
+model AssessmentSession {
+  id              String           @id @default(uuid()) @db.Uuid
+  userId          String           @db.Uuid
+  track           String
+  difficulty      String
+  mode            AssessmentMode   @default(PROCTORED)
+  durationSeconds Int
+  status          AssessmentStatus @default(IN_PROGRESS)
+  startedAt       DateTime         @default(now())
+  submittedAt     DateTime?
+  tabSwitches     Int              @default(0)
+  codeRunsCount   Int              @default(0)
+  copilotPrompts  Json             @default("[]")
+  mcqQuestions    Json
+  codingProblems  Json
+  overallScore    Float?
+  scorecard       Json?
+  shareToken      String?          @unique
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }

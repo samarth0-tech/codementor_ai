@@ -29,9 +29,15 @@ export const loginSchema = z.object({
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 
+export const googleLoginSchema = z.object({
+  credential: z.string().min(1, "Google credential is required").max(8192),
+});
+export type GoogleLoginInput = z.infer<typeof googleLoginSchema>;
+
 export interface PublicUser {
   id: string;
   email: string;
   name: string;
   role: Role;
+  avatarUrl?: string | null;
 }

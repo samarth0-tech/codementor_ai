@@ -44,3 +44,18 @@ const CODE_PREFIX = "c:";
 export const encodeCode = (code: string): string => CODE_PREFIX + code;
 export const decodeCode = (raw: string): string | null =>
   raw.startsWith(CODE_PREFIX) ? raw.slice(CODE_PREFIX.length) : null;
+
+/** Formats JSON object function-mode inputs as `param = value` lines; leaves stdin/stdout inputs raw. */
+export function formatSampleInput(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return raw;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return raw;
+    return Object.entries(parsed as Record<string, unknown>)
+      .map(([k, v]) => `${k} = ${JSON.stringify(v)}`)
+      .join("\n");
+  } catch {
+    return raw;
+  }
+}

@@ -43,7 +43,7 @@ export class DashboardService {
         select: { id: true, difficulty: true },
       }),
       this.prisma.submission.findMany({
-        where: { userId },
+        where: { userId, mode: "SUBMIT" },
         select: { problemId: true },
         distinct: ["problemId"],
       }),
@@ -81,13 +81,13 @@ export class DashboardService {
 
   private async getSubmissionStats(userId: string): Promise<SubmissionStats> {
     const [total, accepted, grouped] = await Promise.all([
-      this.prisma.submission.count({ where: { userId } }),
+      this.prisma.submission.count({ where: { userId, mode: "SUBMIT" } }),
       this.prisma.submission.count({
-        where: { userId, status: "COMPLETED", verdict: "ACCEPTED" },
+        where: { userId, mode: "SUBMIT", status: "COMPLETED", verdict: "ACCEPTED" },
       }),
       this.prisma.submission.groupBy({
         by: ["verdict"],
-        where: { userId, verdict: { not: null } },
+        where: { userId, mode: "SUBMIT", verdict: { not: null } },
         _count: { verdict: true },
       }),
     ]);

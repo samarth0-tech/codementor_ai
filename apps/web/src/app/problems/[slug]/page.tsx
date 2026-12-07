@@ -4,6 +4,7 @@ import type { LanguageDto, Paginated, ProblemDetail, SubmissionSummary } from "@
 import { Card } from "@/components/ui/card";
 import { DifficultyBadge, TopicTag } from "@/components/ui/badge";
 import { serverGet } from "@/lib/server/api";
+import { formatSampleInput } from "@/lib/submission-ui";
 import { ProblemWorkspace } from "./problem-workspace";
 
 type Params = Promise<{ slug: string }>;
@@ -65,7 +66,11 @@ function Statement({ problem }: { problem: ProblemDetail }) {
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <p className="mb-1 text-xs font-medium text-slate-500">Input</p>
-              <pre className={pre}>{sample.input}</pre>
+              <pre className={pre}>
+                {problem.executionMode === "FUNCTION"
+                  ? formatSampleInput(sample.input)
+                  : sample.input}
+              </pre>
             </div>
             <div>
               <p className="mb-1 text-xs font-medium text-slate-500">Output</p>
@@ -81,8 +86,14 @@ function Statement({ problem }: { problem: ProblemDetail }) {
   );
 }
 
-export default async function ProblemPage({ params }: { params: Params }) {
-  const { slug } = await params;
+export default async function ProblemPage({
+  params,
+  searchParams,
+}: {
+  params: Params;
+  searchParams: Promise<{ path?: string }>;
+}) {
+  const [{ slug }, { path: preferredPath }] = await Promise.all([params, searchParams]);
   const [{ problem }, { languages }, submissions] = await Promise.all([
     serverGet<{ problem: ProblemDetail }>(`/problems/${slug}`),
     serverGet<{ languages: LanguageDto[] }>("/languages"),
@@ -91,13 +102,19 @@ export default async function ProblemPage({ params }: { params: Params }) {
 
   return (
     <div className="space-y-4">
-      <Link href="/problems" className="text-sm text-indigo-600 hover:underline">
-        &larr; All problems
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link
+          href={preferredPath ? `/paths/${preferredPath}` : "/problems"}
+          className="text-sm text-indigo-600 hover:underline dark:text-indigo-400"
+        >
+          &larr; {preferredPath ? "Back to Learning Path" : "All problems"}
+        </Link>
+      </div>
       <ProblemWorkspace
         problem={problem}
         languages={languages}
         initialSubmissions={submissions}
+        initialPathSlug={preferredPath}
         statement={<Statement problem={problem} />}
       />
     </div>

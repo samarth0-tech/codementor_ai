@@ -20,6 +20,7 @@ export interface ReviewContext {
   verdict: Verdict;
   passed: number;
   total: number;
+  hintsUsed?: number;
   compileOutput: string | null;
   /** Failing EXAMPLE tests only (at most two). */
   failedExamples: { input: string; expected: string; actual: string; error: string | null }[];
@@ -55,6 +56,9 @@ export function buildReviewPrompt(ctx: ReviewContext) {
   const result = [
     `Verdict from really running the code: ${ctx.verdict}.`,
     `Tests passed: ${ctx.passed} of ${ctx.total}.`,
+    typeof ctx.hintsUsed === "number" && ctx.hintsUsed > 0
+      ? `AI hints unlocked during attempt: ${ctx.hintsUsed} of 3.`
+      : null,
     ctx.hiddenTotal > 0
       ? `Hidden tests failed: ${ctx.hiddenFailed} of ${ctx.hiddenTotal}. You are NOT shown their contents; do not guess or invent them.`
       : null,

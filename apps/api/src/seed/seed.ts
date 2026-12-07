@@ -1,8 +1,10 @@
 import bcrypt from "bcryptjs";
 import { LANGUAGES, type Language } from "@codementor/shared";
+import { Prisma } from "../generated/prisma/client.js";
 import type { PrismaClient } from "../lib/prisma.js";
 import { SEED_PROBLEMS, SEED_TOPICS } from "./problems.js";
 import { STARTER_CODE } from "./starter-code.js";
+import { ensureDemoAccount } from "./demo.js";
 
 // Judge0 CE language ids. These can differ between Judge0 versions: check GET /languages on your
 // Judge0 server and update them here (or in the LanguageConfig table) if needed.
@@ -21,6 +23,7 @@ export interface SeedOptions {
   adminEmail?: string | undefined;
   adminPassword?: string | undefined;
   bcryptCost?: number;
+  seedDemo?: boolean;
 }
 
 export interface SeedResult {
@@ -28,9 +31,10 @@ export interface SeedResult {
   topics: number;
   problemsCreated: number;
   adminCreated: boolean;
+  demoAccountReady: boolean;
 }
 
-/** Idempotent: safe to run many times. Existing problems are left alone (admins may have edited them). */
+/** Idempotent: safe to run many times. Existing FUNCTION problems keep custom edits while upgrading legacy STDIN_STDOUT ones. */
 export async function seedDatabase(
   prisma: PrismaClient,
   options: SeedOptions = {},
@@ -51,8 +55,83 @@ export async function seedDatabase(
 
   let problemsCreated = 0;
   for (const problem of SEED_PROBLEMS) {
-    const exists = await prisma.problem.findUnique({ where: { slug: problem.slug } });
-    if (exists) continue;
+    const exists = await prisma.problem.findUnique({
+      where: { slug: problem.slug },
+      select: { id: true, executionMode: true, functionName: true, baselineHints: true },
+    });
+    const executionMode = problem.executionMode ?? "STDIN_STDOUT";
+    const functionMetadata = problem.functionMetadata
+      ? (problem.functionMetadata as unknown as Prisma.InputJsonValue)
+      : Prisma.JsonNull;
+    const functionName = problem.functionMetadata?.functionName ?? null;
+    const parameters = problem.functionMetadata?.parameters
+      ? (problem.functionMetadata.parameters as unknown as Prisma.InputJsonValue)
+      : Prisma.JsonNull;
+    const returnType = problem.functionMetadata?.returnType ?? null;
+    const baselineHints = problem.baselineHints ?? [];
+
+    if (exists) {
+      if (executionMode === "FUNCTION" && exists.executionMode === "STDIN_STDOUT") {
+        await prisma.$transaction([
+          prisma.problem.update({
+            where: { id: exists.id },
+            data: {
+              description: problem.description,
+              inputFormat: problem.inputFormat,
+              outputFormat: problem.outputFormat,
+              constraints: problem.constraints,
+              executionMode,
+              functionName,
+              parameters,
+              returnType,
+              functionMetadata,
+              baselineHints,
+            },
+          }),
+          ...LANGUAGES.map((language) =>
+            prisma.problemStarterCode.upsert({
+              where: { problemId_language: { problemId: exists.id, language } },
+              update: { code: problem.starterCode?.[language] ?? STARTER_CODE[language] },
+              create: {
+                problemId: exists.id,
+                language,
+                code: problem.starterCode?.[language] ?? STARTER_CODE[language],
+              },
+            }),
+          ),
+          prisma.testCase.deleteMany({ where: { problemId: exists.id } }),
+          prisma.testCase.createMany({
+            data: problem.cases.map((c, index) => ({
+              problemId: exists.id,
+              input: c.input,
+              expectedOutput: c.expected,
+              isSample: c.sample ?? false,
+              orderIndex: index,
+              explanation: c.explanation ?? null,
+            })),
+          }),
+        ]);
+      } else if (
+        executionMode === "FUNCTION" &&
+        (!exists.functionName || exists.baselineHints.length === 0)
+      ) {
+        // Backfill canonical signature columns and baselineHints on already-migrated FUNCTION problems.
+        await prisma.problem.update({
+          where: { id: exists.id },
+          data: {
+            functionName,
+            parameters,
+            returnType,
+            functionMetadata,
+            ...(exists.baselineHints.length === 0 && baselineHints.length > 0
+              ? { baselineHints }
+              : {}),
+          },
+        });
+      }
+      continue;
+    }
+
     await prisma.problem.create({
       data: {
         slug: problem.slug,
@@ -62,6 +141,12 @@ export async function seedDatabase(
         inputFormat: problem.inputFormat,
         outputFormat: problem.outputFormat,
         constraints: problem.constraints,
+        executionMode,
+        functionName,
+        parameters,
+        returnType,
+        functionMetadata,
+        baselineHints,
         status: "PUBLISHED",
         topics: {
           create: problem.topics.map((slug) => ({
@@ -69,7 +154,10 @@ export async function seedDatabase(
           })),
         },
         starterCode: {
-          create: LANGUAGES.map((language) => ({ language, code: STARTER_CODE[language] })),
+          create: LANGUAGES.map((language) => ({
+            language,
+            code: problem.starterCode?.[language] ?? STARTER_CODE[language],
+          })),
         },
         testCases: {
           create: problem.cases.map((c, index) => ({
@@ -102,5 +190,17 @@ export async function seedDatabase(
     }
   }
 
-  return { languages: LANGUAGES.length, topics: SEED_TOPICS.length, problemsCreated, adminCreated };
+  let demoAccountReady = false;
+  if (options.seedDemo) {
+    await ensureDemoAccount(prisma, options.bcryptCost ?? 12);
+    demoAccountReady = true;
+  }
+
+  return {
+    languages: LANGUAGES.length,
+    topics: SEED_TOPICS.length,
+    problemsCreated,
+    adminCreated,
+    demoAccountReady,
+  };
 }

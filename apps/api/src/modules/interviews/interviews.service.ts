@@ -1,14 +1,18 @@
 import {
+  bandFor,
   generateImprovementPlan,
   type CreateInterviewInput,
   type Difficulty,
   type EvaluationDto,
   type InterviewDetail,
   type InterviewSummary,
+  type McqOption,
+  type McqOptionKey,
   type Paginated,
   type QuestionDto,
   type ReportDto,
   type SubmitAnswerInput,
+  type TopicBreakdownItem,
 } from "@codementor/shared";
 import { z } from "zod";
 import { AppError } from "../../lib/errors.js";
@@ -17,12 +21,19 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import type { AiService } from "../ai/ai.service.js";
 import {
   buildFollowUpPrompt,
+  buildMcqBatchPrompt,
+  buildMcqSummaryPrompt,
   buildPlanPrompt,
   buildQuestionPrompt,
   type DifficultyAdjustment,
   type PlanSlot,
 } from "../ai/prompts/interview.js";
-import { planSchemaFor, questionSchema } from "../ai/schemas.js";
+import {
+  mcqBatchSchemaFor,
+  narrativeSchema,
+  planSchemaFor,
+  questionSchema,
+} from "../ai/schemas.js";
 import { decideNextStep, difficultyAdjustment } from "./adaptive.js";
 import type { EvaluationService } from "./evaluation.service.js";
 
@@ -61,7 +72,42 @@ function toEvaluation(
   };
 }
 
-function toQuestion(q: QuestionRow): QuestionDto {
+function parseOptions(json: unknown): McqOption[] | null {
+  if (!Array.isArray(json)) return null;
+  const out: McqOption[] = [];
+  for (const item of json) {
+    if (
+      item &&
+      typeof item === "object" &&
+      "key" in item &&
+      "text" in item &&
+      typeof (item as { key: unknown }).key === "string" &&
+      typeof (item as { text: unknown }).text === "string"
+    ) {
+      out.push({
+        key: (item as { key: McqOptionKey }).key,
+        text: (item as { text: string }).text,
+      });
+    }
+  }
+  return out.length === 4 ? out : null;
+}
+
+function parseTopicBreakdown(json: unknown): TopicBreakdownItem[] | undefined {
+  if (!Array.isArray(json)) return undefined;
+  return json.filter(
+    (x): x is TopicBreakdownItem =>
+      Boolean(x) &&
+      typeof x === "object" &&
+      typeof (x as { topic?: unknown }).topic === "string" &&
+      typeof (x as { correct?: unknown }).correct === "number" &&
+      typeof (x as { total?: unknown }).total === "number" &&
+      typeof (x as { accuracyPercentage?: unknown }).accuracyPercentage === "number",
+  );
+}
+
+function toQuestion(q: QuestionRow, revealSolution: boolean): QuestionDto {
+  const options = parseOptions(q.options);
   return {
     id: q.id,
     orderIndex: q.orderIndex,
@@ -69,10 +115,19 @@ function toQuestion(q: QuestionRow): QuestionDto {
     kind: q.kind,
     parentQuestionId: q.parentQuestionId,
     text: q.text,
+    topic: q.topic,
+    difficulty: q.difficulty,
+    codeSnippet: q.codeSnippet,
+    codeLanguage: q.codeLanguage,
+    options,
+    correctOption: revealSolution ? ((q.correctOption as McqOptionKey | null) ?? null) : null,
+    explanation: revealSolution ? q.explanation : null,
     askedAt: q.askedAt.toISOString(),
     answer: q.answer
       ? {
           text: q.answer.text,
+          selectedOption: (q.answer.selectedOption as McqOptionKey | null) ?? null,
+          isCorrect: q.answer.isCorrect ?? null,
           answeredAt: q.answer.answeredAt.toISOString(),
           evaluation: q.answer.evaluation ? toEvaluation(q.answer.evaluation) : null,
         }
@@ -87,6 +142,7 @@ function toReport(
 ): ReportDto {
   const weaknesses = strings(r.weaknesses);
   const recommendations = strings(r.recommendations);
+  const topicBreakdown = parseTopicBreakdown(r.topicBreakdown);
   return {
     overallScore: r.overallScore,
     correctnessScore: r.correctnessScore,
@@ -99,6 +155,10 @@ function toReport(
     recommendations,
     aiNarrative: r.aiNarrative,
     generatedAt: r.generatedAt.toISOString(),
+    ...(r.correctCount !== null ? { score: r.correctCount } : {}),
+    ...(r.totalCount !== null ? { total: r.totalCount } : {}),
+    ...(r.accuracyPercentage !== null ? { accuracyPercentage: r.accuracyPercentage } : {}),
+    ...(topicBreakdown ? { topicBreakdown } : {}),
     improvementPlan: generateImprovementPlan({
       topic,
       weaknesses,
@@ -111,9 +171,11 @@ function toReport(
 function toDetail(row: InterviewRow): InterviewDetail {
   const last = row.questions.at(-1);
   const active = row.status === "IN_PROGRESS";
+  const nextUnanswered = row.questions.find((q) => !q.answer);
   return {
     id: row.id,
     type: row.type,
+    format: row.format,
     topic: row.topic,
     difficulty: row.difficulty,
     status: row.status,
@@ -125,9 +187,16 @@ function toDetail(row: InterviewRow): InterviewDetail {
     resumeId: row.resumeId,
     durationMinutes: row.durationMinutes,
     expiresAt: new Date(row.startedAt.getTime() + row.durationMinutes * 60_000).toISOString(),
-    questions: row.questions.map(toQuestion),
-    currentQuestionId: active && last && !last.answer ? last.id : null,
-    needsRetry: active && !!last?.answer,
+    questions: row.questions.map((q) => toQuestion(q, Boolean(q.answer) || !active)),
+    currentQuestionId:
+      row.format === "MCQ"
+        ? active && nextUnanswered
+          ? nextUnanswered.id
+          : null
+        : active && last && !last.answer
+          ? last.id
+          : null,
+    needsRetry: row.format === "MCQ" ? false : active && !!last?.answer,
     report: row.report ? toReport(row.report, row.topic, row.difficulty) : null,
   };
 }
@@ -156,6 +225,7 @@ export class InterviewService {
     return {
       data: rows.map((r) => ({
         id: r.id,
+        format: r.format,
         topic: r.topic,
         difficulty: r.difficulty,
         status: r.status,
@@ -228,6 +298,60 @@ export class InterviewService {
     }
 
     // AI work happens BEFORE anything is written, so a failure leaves no half-created interview.
+    if (input.format === "MCQ") {
+      const mcq = await this.ai.generateStructured({
+        userId,
+        feature: "QUESTION",
+        tier: "reasoning",
+        temperature: 0.4,
+        schema: mcqBatchSchemaFor(input.questionCount),
+        ...buildMcqBatchPrompt({ ...input, resumeContext }),
+      });
+
+      const created = await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
+        const active = await tx.interview.findFirst({
+          where: { userId, status: "IN_PROGRESS" },
+          select: { id: true },
+        });
+        if (active) this.throwActive(active.id);
+        return tx.interview.create({
+          data: {
+            userId,
+            type: input.type === "RESUME" ? "RESUME" : "TOPIC",
+            format: "MCQ",
+            topic: input.topic,
+            difficulty: input.difficulty,
+            plan: mcq.questions.map((q) => ({
+              topic: q.topic,
+              kind: q.codeSnippet ? "CODING" : "CONCEPTUAL",
+              focus: q.topic,
+            })),
+            plannedQuestionCount: mcq.questions.length,
+            durationMinutes: input.durationMinutes,
+            resumeId,
+            questions: {
+              create: mcq.questions.map((q, index) => ({
+                orderIndex: index,
+                slotIndex: index,
+                kind: q.codeSnippet ? "CODING" : "CONCEPTUAL",
+                text: q.question,
+                topic: q.topic,
+                difficulty: q.difficulty,
+                codeSnippet: q.codeSnippet ?? null,
+                codeLanguage: q.codeLanguage ?? null,
+                options: q.options,
+                correctOption: q.correctOption,
+                explanation: q.explanation,
+              })),
+            },
+          },
+          include: detailInclude,
+        });
+      });
+      return toDetail(created);
+    }
+
     const plan = await this.ai.generateStructured({
       userId,
       feature: "INTERVIEW_PLAN",
@@ -251,6 +375,7 @@ export class InterviewService {
         data: {
           userId,
           type: input.type === "RESUME" ? "RESUME" : "TOPIC",
+          format: "THEORY",
           topic: input.topic,
           difficulty: input.difficulty,
           plan: plan.slots,
@@ -272,6 +397,16 @@ export class InterviewService {
   ): Promise<InterviewDetail> {
     const row = await this.loadOwned(userId, id);
     this.assertActive(row);
+
+    if (row.format === "MCQ") {
+      return this.submitMcqAnswer(userId, row, input);
+    }
+
+    const answerText = (input.answer ?? input.selectedOption ?? "").trim();
+    if (!answerText) {
+      throw AppError.validation([{ path: ["answer"], message: "Please write an answer" }]);
+    }
+
     const last = row.questions.at(-1);
     if (!last || last.id !== input.questionId) {
       throw AppError.conflict("That is not the current question", "QUESTION_NOT_CURRENT");
@@ -284,7 +419,7 @@ export class InterviewService {
       await this.prisma.interviewAnswer.create({
         data: {
           questionId: last.id,
-          text: input.answer,
+          text: answerText,
           ...(input.timeTakenSec !== undefined ? { timeTakenSec: input.timeTakenSec } : {}),
         },
       });
@@ -316,6 +451,10 @@ export class InterviewService {
     if (row.status === "COMPLETED") return toDetail(row);
     if (row.status === "ABANDONED") {
       throw AppError.conflict("This interview was abandoned", "INTERVIEW_NOT_ACTIVE");
+    }
+    if (row.format === "MCQ") {
+      await this.finalizeMcq(userId, id);
+      return this.get(userId, id);
     }
     await this.ensureLastEvaluated(userId, id);
     await this.finalize(userId, id);
@@ -527,6 +666,223 @@ export class InterviewService {
       });
     } catch {
       // Notification is best-effort and never breaks interview completion
+    }
+  }
+
+  private async submitMcqAnswer(
+    userId: string,
+    row: InterviewRow,
+    input: SubmitAnswerInput,
+  ): Promise<InterviewDetail> {
+    const chosenRaw = input.selectedOption ?? input.answer?.trim().toUpperCase();
+    if (chosenRaw !== "A" && chosenRaw !== "B" && chosenRaw !== "C" && chosenRaw !== "D") {
+      throw AppError.validation([
+        { path: ["selectedOption"], message: "Please select option A, B, C, or D" },
+      ]);
+    }
+    const selectedOption: McqOptionKey = chosenRaw;
+
+    const nextUnanswered = row.questions.find((q) => !q.answer);
+    if (!nextUnanswered || nextUnanswered.id !== input.questionId) {
+      const existing = row.questions.find((q) => q.id === input.questionId);
+      if (existing?.answer) {
+        throw AppError.conflict("This question was already answered", "ALREADY_ANSWERED");
+      }
+      throw AppError.conflict("That is not the current question", "QUESTION_NOT_CURRENT");
+    }
+
+    const isCorrect = selectedOption === nextUnanswered.correctOption;
+    const score = isCorrect ? 100 : 0;
+
+    try {
+      await this.prisma.interviewAnswer.create({
+        data: {
+          questionId: nextUnanswered.id,
+          text: selectedOption,
+          selectedOption,
+          isCorrect,
+          ...(input.timeTakenSec !== undefined ? { timeTakenSec: input.timeTakenSec } : {}),
+          evaluation: {
+            create: {
+              correctness: isCorrect ? 10 : 0,
+              depth: isCorrect ? 10 : 0,
+              clarity: 10,
+              score,
+              strengths: isCorrect
+                ? [`Correctly analyzed ${nextUnanswered.topic ?? row.topic}`]
+                : [],
+              weaknesses: isCorrect ? [] : [`Review ${nextUnanswered.topic ?? row.topic}`],
+              feedback:
+                nextUnanswered.explanation ??
+                (isCorrect ? "Correct option selected." : "Incorrect option selected."),
+              rubricVersion: "mcq.v1",
+            },
+          },
+        },
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw AppError.conflict("This question was already answered", "ALREADY_ANSWERED");
+      }
+      throw err;
+    }
+
+    const answeredAfter = row.questions.filter((q) => q.answer).length + 1;
+    if (answeredAfter >= row.questions.length) {
+      await this.finalizeMcq(userId, row.id);
+    }
+
+    return this.get(userId, row.id);
+  }
+
+  private async finalizeMcq(userId: string, interviewId: string): Promise<void> {
+    const interview = await this.loadInternal(interviewId);
+    const answered = interview.questions.filter((q) => q.answer !== null);
+    if (answered.length === 0) {
+      throw AppError.conflict("Answer at least one question before finishing", "NO_ANSWERS");
+    }
+
+    const correctCount = answered.filter((q) => q.answer?.isCorrect).length;
+    const totalCount = answered.length;
+    const accuracyPercentage = Math.round((correctCount / totalCount) * 100);
+    const band = bandFor(accuracyPercentage);
+
+    const byTopic = new Map<string, { correct: number; total: number }>();
+    const missedQuestions: Array<{
+      topic: string;
+      question: string;
+      selectedOption: string;
+      correctOption: string;
+      explanation: string;
+    }> = [];
+
+    for (const q of answered) {
+      const subTopic = q.topic ?? interview.topic;
+      const entry = byTopic.get(subTopic) ?? { correct: 0, total: 0 };
+      entry.total += 1;
+      if (q.answer?.isCorrect) {
+        entry.correct += 1;
+      } else {
+        missedQuestions.push({
+          topic: subTopic,
+          question: q.text,
+          selectedOption: q.answer?.selectedOption ?? q.answer?.text ?? "",
+          correctOption: q.correctOption ?? "",
+          explanation: q.explanation ?? "",
+        });
+      }
+      byTopic.set(subTopic, entry);
+    }
+
+    const topicBreakdown: TopicBreakdownItem[] = Array.from(byTopic.entries()).map(
+      ([topic, stats]) => ({
+        topic,
+        correct: stats.correct,
+        total: stats.total,
+        accuracyPercentage: Math.round((stats.correct / stats.total) * 100),
+      }),
+    );
+
+    const strongTopics = topicBreakdown
+      .filter((t) => t.accuracyPercentage >= 70)
+      .map((t) => `${t.topic} (${t.correct}/${t.total})`);
+    const weakTopics = topicBreakdown
+      .filter((t) => t.accuracyPercentage < 70)
+      .map((t) => `${t.topic} (${t.correct}/${t.total})`);
+
+    let narrative = {
+      summary: `You scored ${correctCount} out of ${totalCount} (${accuracyPercentage}%) on ${interview.topic}. ${
+        weakTopics.length > 0
+          ? `Focus next on: ${weakTopics.join(", ")}.`
+          : "Great accuracy across all tested concepts!"
+      }`,
+      strengths:
+        strongTopics.length > 0
+          ? strongTopics.slice(0, 5)
+          : ["Completed the full scenario assessment"],
+      weaknesses: weakTopics.slice(0, 5),
+      recommendations:
+        weakTopics.length > 0
+          ? [`Practice another MCQ round focused on ${weakTopics.slice(0, 2).join(" and ")}`]
+          : [
+              `Try a ${interview.difficulty === "HARD" ? "different topic" : "harder difficulty"} round next`,
+            ],
+    };
+    let aiNarrative = false;
+
+    if (this.ai.configured) {
+      try {
+        narrative = await this.ai.generateStructured({
+          userId,
+          feature: "REPORT",
+          tier: "fast",
+          temperature: 0.3,
+          schema: narrativeSchema,
+          ...buildMcqSummaryPrompt({
+            topic: interview.topic,
+            difficulty: interview.difficulty,
+            correctCount,
+            totalCount,
+            accuracyPercentage,
+            topicBreakdown,
+            missedQuestions,
+          }),
+        });
+        aiNarrative = true;
+      } catch {
+        // Fallback deterministic summary is already prepared above
+      }
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.interviewReport.findUnique({ where: { interviewId } });
+      if (!existing) {
+        await tx.interviewReport.create({
+          data: {
+            interviewId,
+            overallScore: accuracyPercentage,
+            correctnessScore: accuracyPercentage,
+            depthScore: accuracyPercentage,
+            clarityScore: accuracyPercentage,
+            band,
+            summary: narrative.summary,
+            strengths: narrative.strengths,
+            weaknesses: narrative.weaknesses,
+            recommendations: narrative.recommendations,
+            topicBreakdown: topicBreakdown as unknown as Prisma.InputJsonValue,
+            correctCount,
+            totalCount,
+            accuracyPercentage,
+            aiNarrative,
+            rubricVersion: "mcq.v1",
+          },
+        });
+      }
+      await tx.interview.update({
+        where: { id: interviewId },
+        data: {
+          status: "COMPLETED",
+          endedAt: new Date(),
+          overallScore: existing?.overallScore ?? accuracyPercentage,
+        },
+      });
+    });
+
+    try {
+      await this.prisma.notification.upsert({
+        where: { userId_dedupeKey: { userId, dedupeKey: `interview-${interviewId}` } },
+        create: {
+          userId,
+          type: "INTERVIEW_COMPLETED",
+          title: "MCQ Interview Completed",
+          message: `Your MCQ interview on "${interview.topic}" is complete: ${correctCount}/${totalCount} (${accuracyPercentage}%).`,
+          link: `/interviews/${interviewId}`,
+          dedupeKey: `interview-${interviewId}`,
+        },
+        update: {},
+      });
+    } catch {
+      // Notification is best-effort
     }
   }
 

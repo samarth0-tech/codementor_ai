@@ -1,4 +1,9 @@
-import type { LearningPathDetailDto, LearningPathSummaryDto, StepStatus } from "@codementor/shared";
+import type {
+  LearningPathDetailDto,
+  LearningPathSummaryDto,
+  ProblemPathContextDto,
+  StepStatus,
+} from "@codementor/shared";
 import type { PrismaClient } from "../../lib/prisma.js";
 import { PATH_DEFINITIONS, type PathDefinition } from "./paths.catalog.js";
 
@@ -86,6 +91,43 @@ export class PathsService {
       progressPercent: totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0,
       steps,
       nextProblemSlug: nextStep?.problemSlug ?? null,
+    };
+  }
+
+  /** Finds the matching learning path and next unsolved problem for a workspace problem slug. */
+  async getProblemPathContext(
+    userId: string,
+    problemSlug: string,
+    preferredPathSlug?: string,
+  ): Promise<ProblemPathContextDto | null> {
+    const preferred = preferredPathSlug
+      ? PATH_DEFINITIONS.find(
+          (p) => p.slug === preferredPathSlug && p.problemSlugs.some((s) => s.slug === problemSlug),
+        )
+      : undefined;
+    const def =
+      preferred ?? PATH_DEFINITIONS.find((p) => p.problemSlugs.some((s) => s.slug === problemSlug));
+    if (!def) return null;
+
+    const detail = await this.getPath(userId, def.slug);
+    if (!detail) return null;
+
+    // Pick next unsolved problem after this problem (or the current active step if different)
+    const currentIdx = detail.steps.findIndex((s) => s.problemSlug === problemSlug);
+    const afterCurrent = detail.steps.slice(currentIdx + 1).find((s) => s.status !== "COMPLETED");
+    const fallbackUnsolved = detail.steps.find(
+      (s) => s.problemSlug !== problemSlug && s.status !== "COMPLETED",
+    );
+    const nextStep = afterCurrent ?? fallbackUnsolved ?? null;
+
+    return {
+      pathSlug: detail.slug,
+      pathTitle: detail.title,
+      completedProblems: detail.completedProblems,
+      totalProblems: detail.totalProblems,
+      progressPercent: detail.progressPercent,
+      nextProblemSlug: nextStep?.problemSlug ?? null,
+      nextProblemTitle: nextStep?.problemTitle ?? null,
     };
   }
 

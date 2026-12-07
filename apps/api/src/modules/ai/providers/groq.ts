@@ -4,7 +4,10 @@ import { AiProviderError } from "../provider.js";
 export class GroqProvider implements AiProvider {
   readonly name = "groq";
 
-  constructor(private readonly apiKey: string) {}
+  constructor(
+    private readonly apiKey: string,
+    private readonly model = "openai/gpt-oss-120b",
+  ) {}
 
   async generate(request: AiRequest): Promise<AiResponse> {
     const messages = [
@@ -13,20 +16,18 @@ export class GroqProvider implements AiProvider {
     ];
 
     try {
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${this.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "qwen/qwen3.8-27b",
-          messages,
-          temperature: request.temperature ?? 0.2,
-          max_tokens: request.maxTokens,
-        }),
-        signal: request.signal,
-      });
+      let response = await this.postCompletion(messages, request, true);
+      if (response.status === 400) {
+        const errorText = await response.text();
+        if (errorText.includes("json_validate_failed")) {
+          response = await this.postCompletion(messages, request, false);
+        } else {
+          throw new AiProviderError(
+            `Groq API error (${response.status}): ${errorText}`,
+            "bad_request",
+          );
+        }
+      }
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -51,7 +52,7 @@ export class GroqProvider implements AiProvider {
       const text = data.choices?.[0]?.message?.content ?? "";
       return {
         text,
-        model: data.model ?? "llama-3.3-70b-versatile",
+        model: data.model ?? this.model,
         inputTokens: data.usage?.prompt_tokens ?? 0,
         outputTokens: data.usage?.completion_tokens ?? 0,
       };
@@ -63,5 +64,28 @@ export class GroqProvider implements AiProvider {
       }
       throw new AiProviderError("Could not reach Groq AI service", "unavailable");
     }
+  }
+
+  private postCompletion(
+    messages: Array<{ role: string; content: string }>,
+    request: AiRequest,
+    useJsonFormat: boolean,
+  ): Promise<Response> {
+    return fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: this.model,
+        messages,
+        temperature: request.temperature ?? 0.2,
+        max_tokens: Math.max(request.maxTokens, 1600),
+        ...(this.model.includes("gpt-oss") ? { reasoning_effort: "low" } : {}),
+        ...(useJsonFormat ? { response_format: { type: "json_object" } } : {}),
+      }),
+      signal: request.signal,
+    });
   }
 }

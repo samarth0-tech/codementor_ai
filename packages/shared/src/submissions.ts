@@ -37,8 +37,33 @@ export const createSubmissionSchema = z.object({
       `Code is too large (limit ${MAX_SOURCE_BYTES / 1024} KB)`,
     ),
   mode: z.enum(SUBMISSION_MODES),
+  hintsUsed: z.number().int().min(0).max(3).optional().default(0),
 });
 export type CreateSubmissionInput = z.infer<typeof createSubmissionSchema>;
+
+export const runCodeSchema = z.object({
+  problem: slug,
+  language: z.enum(LANGUAGES),
+  sourceCode: z
+    .string()
+    .refine((s) => s.trim().length > 0, "Write some code first")
+    .refine(
+      (s) => new TextEncoder().encode(s).length <= MAX_SOURCE_BYTES,
+      `Code is too large (limit ${MAX_SOURCE_BYTES / 1024} KB)`,
+    ),
+});
+export type RunCodeInput = z.infer<typeof runCodeSchema>;
+
+export const runCustomCodeSchema = runCodeSchema.extend({
+  customInput: z
+    .string()
+    .refine((s) => s.trim().length > 0, "Provide custom input first")
+    .refine(
+      (s) => new TextEncoder().encode(s).length <= 32 * 1024,
+      "Custom input is too large (limit 32 KB)",
+    ),
+});
+export type RunCustomCodeInput = z.infer<typeof runCustomCodeSchema>;
 
 export const submissionListQuerySchema = z.object({
   problem: slug.optional(),
@@ -61,6 +86,7 @@ export interface CaseResultDto {
   /** Present ONLY for sample cases. Hidden cases never reveal input, expected output or output. */
   input?: string;
   expectedOutput?: string;
+  actualOutput?: string | null;
   stdout?: string | null;
   stderr?: string | null;
 }
@@ -75,9 +101,11 @@ export interface SubmissionSummary {
   passedCount: number;
   totalCount: number;
   maxTimeMs: number | null;
+  runtimeMs?: number | null;
   maxMemoryKb: number | null;
   /** Which engine produced the result: "judge0" (real execution) or "mock" (simulation). */
   executor: string;
+  hintsUsed?: number;
   /** Set when the run failed on OUR side (service down, busy...). Safe to show to the student. */
   errorMessage: string | null;
   createdAt: string;
@@ -88,4 +116,33 @@ export interface SubmissionDetail extends SubmissionSummary {
   sourceCode: string;
   compileOutput: string | null;
   results: CaseResultDto[];
+}
+
+export interface SampleRunResponse {
+  problemSlug: string;
+  language: Language;
+  verdict: Verdict;
+  passedCount: number;
+  totalCount: number;
+  maxTimeMs: number | null;
+  runtimeMs: number | null;
+  maxMemoryKb: number | null;
+  compileOutput: string | null;
+  errorMessage: string | null;
+  executor: string;
+  results: CaseResultDto[];
+}
+
+export interface CustomRunResponse {
+  problemSlug: string;
+  language: Language;
+  verdict: Verdict;
+  runtimeMs: number | null;
+  maxMemoryKb: number | null;
+  stdout: string | null;
+  actualOutput: string | null;
+  stderr: string | null;
+  compileOutput: string | null;
+  errorMessage: string | null;
+  executor: string;
 }

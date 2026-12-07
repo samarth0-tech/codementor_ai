@@ -1,4 +1,4 @@
-import type { Language, Verdict } from "@codementor/shared";
+import type { FunctionValueType, Language, Verdict } from "@codementor/shared";
 
 /**
  * The only thing the submission pipeline knows about running code. Phase 8 plugs in a mock;
@@ -21,11 +21,14 @@ export interface ExecutionRequest {
    * to recognise "the student has not written anything yet".
    */
   starterCode?: string | null;
+  /** When set (FUNCTION mode), stdout contains a `__RESULT__:` marker separating debug stdout from the return value. */
+  resultReturnType?: FunctionValueType;
 }
 
 export interface CaseOutcome {
   testCaseId: string;
   verdict: Verdict;
+  actualOutput?: string | null;
   stdout: string | null;
   stderr: string | null;
   timeMs: number | null;

@@ -2,9 +2,17 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import type { NotificationDto, NotificationPreferencesDto } from "@codementor/shared";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type {
+  NotificationDto,
+  NotificationPreferencesDto,
+  UnreadCountResponse,
+} from "@codementor/shared";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/states";
+import { BellIcon, CheckIcon } from "@/components/ui/icons";
 import { api } from "@/lib/api/client";
 import { formatNotificationDate, getNotificationIcon } from "@/lib/notifications-ui";
 
@@ -19,241 +27,231 @@ export function NotificationsView({
   initialUnreadCount,
   initialPreferences,
 }: Props) {
+  const queryClient = useQueryClient();
   const [items, setItems] = useState<NotificationDto[]>(initialNotifications);
   const [unreadCount, setUnreadCount] = useState(initialUnreadCount);
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [prefs, setPrefs] = useState<NotificationPreferencesDto>(initialPreferences);
-  const [savingPref, setSavingPref] = useState(false);
-  const [isMarkingAll, setIsMarkingAll] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const displayedItems = filter === "unread" ? items.filter((item) => !item.read) : items;
 
-  async function handleMarkRead(id: string) {
-    try {
-      await api.patch<{ notification: NotificationDto }>(`/notifications/${id}/read`);
-      setItems((prev) =>
-        prev.map((item) =>
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) =>
+      api.patch<{ notification: NotificationDto }>(`/notifications/${id}/read`),
+    onMutate: async (id) => {
+      setErrorMsg(null);
+      const prevItems = items;
+      const prevCount = unreadCount;
+      setItems((curr) =>
+        curr.map((item) =>
           item.id === id ? { ...item, read: true, readAt: new Date().toISOString() } : item,
         ),
       );
-      setUnreadCount((c) => Math.max(0, c - 1));
-    } catch {
-      // ignore
-    }
-  }
-
-  async function handleMarkAllRead() {
-    setIsMarkingAll(true);
-    try {
-      await api.post("/notifications/read-all");
-      setItems((prev) => prev.map((item) => ({ ...item, read: true })));
-      setUnreadCount(0);
-    } catch {
-      // ignore
-    } finally {
-      setIsMarkingAll(false);
-    }
-  }
-
-  async function handleTogglePref(key: keyof NotificationPreferencesDto) {
-    const nextVal = !prefs[key];
-    const newPrefs = { ...prefs, [key]: nextVal };
-    setPrefs(newPrefs);
-    setSavingPref(true);
-    try {
-      await api.patch<{ preferences: NotificationPreferencesDto }>("/notifications/preferences", {
-        [key]: nextVal,
+      const nextCount = Math.max(0, unreadCount - 1);
+      setUnreadCount(nextCount);
+      queryClient.setQueryData<UnreadCountResponse>(["notifications", "unread-count"], {
+        unreadCount: nextCount,
       });
-    } catch {
-      // rollback
-      setPrefs(prefs);
-    } finally {
-      setSavingPref(false);
-    }
-  }
+      return { prevItems, prevCount };
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx) {
+        setItems(ctx.prevItems);
+        setUnreadCount(ctx.prevCount);
+        queryClient.setQueryData<UnreadCountResponse>(["notifications", "unread-count"], {
+          unreadCount: ctx.prevCount,
+        });
+      }
+      setErrorMsg("Could not mark notification as read.");
+    },
+  });
+
+  const markAllMutation = useMutation({
+    mutationFn: () => api.post("/notifications/read-all"),
+    onMutate: async () => {
+      setErrorMsg(null);
+      const prevItems = items;
+      const prevCount = unreadCount;
+      setItems((curr) => curr.map((item) => ({ ...item, read: true })));
+      setUnreadCount(0);
+      queryClient.setQueryData<UnreadCountResponse>(["notifications", "unread-count"], {
+        unreadCount: 0,
+      });
+      return { prevItems, prevCount };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx) {
+        setItems(ctx.prevItems);
+        setUnreadCount(ctx.prevCount);
+        queryClient.setQueryData<UnreadCountResponse>(["notifications", "unread-count"], {
+          unreadCount: ctx.prevCount,
+        });
+      }
+      setErrorMsg("Could not mark all notifications as read.");
+    },
+  });
+
+  const togglePrefMutation = useMutation({
+    mutationFn: (patch: Partial<NotificationPreferencesDto>) =>
+      api.patch<{ preferences: NotificationPreferencesDto }>("/notifications/preferences", patch),
+    onMutate: async (patch) => {
+      setErrorMsg(null);
+      const prev = prefs;
+      setPrefs({ ...prefs, ...patch });
+      return { prev };
+    },
+    onError: (_err, _patch, ctx) => {
+      if (ctx) setPrefs(ctx.prev);
+      setErrorMsg("Could not save preference. Reverted.");
+    },
+  });
 
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
-      {/* Notifications list (2 cols) */}
-      <div className="space-y-4 lg:col-span-2">
-        {/* Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-            <button
-              type="button"
-              onClick={() => setFilter("all")}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                filter === "all"
-                  ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white"
-                  : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-              }`}
-            >
-              All ({items.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter("unread")}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                filter === "unread"
-                  ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white"
-                  : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-              }`}
-            >
-              Unread ({unreadCount})
-            </button>
+    <div className="space-y-4">
+      {errorMsg ? <Alert tone="error">{errorMsg}</Alert> : null}
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* Notifications list (2 cols) */}
+        <div className="space-y-4 lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex gap-1 rounded-md border border-border bg-muted p-0.5">
+              <button
+                type="button"
+                onClick={() => setFilter("all")}
+                className={`rounded px-3 py-1 text-xs font-medium transition-colors ${
+                  filter === "all" ? "bg-card text-fg shadow-xs" : "text-fg-muted hover:text-fg"
+                }`}
+              >
+                All ({items.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilter("unread")}
+                className={`rounded px-3 py-1 text-xs font-medium transition-colors ${
+                  filter === "unread" ? "bg-card text-fg shadow-xs" : "text-fg-muted hover:text-fg"
+                }`}
+              >
+                Unread ({unreadCount})
+              </button>
+            </div>
+
+            {unreadCount > 0 ? (
+              <Button
+                variant="ghost"
+                disabled={markAllMutation.isPending}
+                onClick={() => markAllMutation.mutate()}
+                className="text-xs"
+              >
+                <CheckIcon className="h-3.5 w-3.5" />
+                {markAllMutation.isPending ? "Marking..." : "Mark all as read"}
+              </Button>
+            ) : null}
           </div>
 
-          {unreadCount > 0 && (
-            <Button
-              variant="ghost"
-              disabled={isMarkingAll}
-              onClick={handleMarkAllRead}
-              className="text-xs"
-            >
-              {isMarkingAll ? "Marking..." : "✓ Mark all as read"}
-            </Button>
+          {displayedItems.length > 0 ? (
+            <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+              {displayedItems.map((item) => (
+                <div
+                  key={item.id}
+                  className={`flex items-start justify-between gap-3 p-4 transition-colors ${
+                    item.read ? "bg-card" : "bg-active-nav/30"
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 text-base" role="img" aria-hidden="true">
+                      {getNotificationIcon(item.type)}
+                    </span>
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-medium text-fg">{item.title}</p>
+                        {!item.read ? (
+                          <span className="h-2 w-2 rounded-full bg-accent" aria-label="Unread" />
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-fg-muted">{item.message}</p>
+                      <div className="flex items-center gap-3 pt-1 text-xs">
+                        <span className="text-fg-muted">
+                          {formatNotificationDate(item.createdAt)}
+                        </span>
+                        {item.link ? (
+                          <Link
+                            href={item.link}
+                            onClick={() => {
+                              if (!item.read) markReadMutation.mutate(item.id);
+                            }}
+                            className="font-medium text-accent hover:underline"
+                          >
+                            View details
+                          </Link>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+
+                  {!item.read ? (
+                    <button
+                      type="button"
+                      onClick={() => markReadMutation.mutate(item.id)}
+                      title="Mark as read"
+                      className="shrink-0 rounded px-2 py-1 text-xs text-fg-muted hover:bg-muted hover:text-fg"
+                    >
+                      Mark read
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              icon={<BellIcon className="h-5 w-5" />}
+              title={filter === "unread" ? "No unread notifications" : "No notifications yet"}
+              description={
+                filter === "unread"
+                  ? "You are completely caught up."
+                  : "Updates appear here when interviews finish, code reviews complete, or milestones are reached."
+              }
+            />
           )}
         </div>
 
-        {/* Items */}
-        {displayedItems.length > 0 ? (
-          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white shadow-sm dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900/60">
-            {displayedItems.map((item) => (
-              <div
-                key={item.id}
-                className={`flex items-start justify-between gap-3 p-4 transition ${
-                  item.read
-                    ? "bg-white dark:bg-transparent"
-                    : "bg-indigo-50/40 dark:bg-indigo-950/20"
-                }`}
-              >
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 text-xl" role="img" aria-hidden="true">
-                    {getNotificationIcon(item.type)}
-                  </span>
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                        {item.title}
-                      </p>
-                      {!item.read && (
-                        <span className="h-2 w-2 rounded-full bg-indigo-600 dark:bg-indigo-400" />
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300">{item.message}</p>
-                    <div className="flex items-center gap-3 pt-1 text-xs">
-                      <span className="text-slate-400">
-                        {formatNotificationDate(item.createdAt)}
-                      </span>
-                      {item.link && (
-                        <Link
-                          href={item.link}
-                          onClick={() => {
-                            if (!item.read) handleMarkRead(item.id);
-                          }}
-                          className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
-                        >
-                          View details →
-                        </Link>
-                      )}
-                    </div>
-                  </div>
-                </div>
+        {/* Preferences column */}
+        <div className="space-y-4">
+          <Card className="space-y-4 p-5">
+            <div>
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+                Notification Preferences
+              </h2>
+              <p className="mt-1 text-xs text-fg-muted">
+                Control which in-app updates and reminders you receive.
+              </p>
+            </div>
 
-                {!item.read && (
-                  <button
-                    type="button"
-                    onClick={() => handleMarkRead(item.id)}
-                    title="Mark as read"
-                    className="shrink-0 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                  >
-                    ✓ Read
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <Card className="flex flex-col items-center justify-center space-y-2 p-8 text-center">
-            <span className="text-2xl">✨</span>
-            <p className="text-sm font-medium text-slate-900 dark:text-white">
-              {filter === "unread" ? "No unread notifications" : "No notifications yet"}
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {filter === "unread"
-                ? "You are completely caught up!"
-                : "You will receive updates when mock interviews finish, reviews are generated, or milestones are reached."}
-            </p>
+            <div className="divide-y divide-border text-sm">
+              {(
+                [
+                  ["interviewCompleted", "Mock interview completions"],
+                  ["codeReviewCompleted", "AI code reviews"],
+                  ["milestones", "Progress milestones"],
+                  ["practiceReminders", "Practice reminders"],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex cursor-pointer items-center justify-between py-2.5 first:pt-0 last:pb-0"
+                >
+                  <span className="text-xs font-medium text-fg">{label}</span>
+                  <input
+                    type="checkbox"
+                    checked={prefs[key]}
+                    onChange={() => togglePrefMutation.mutate({ [key]: !prefs[key] })}
+                    className="h-4 w-4 rounded border-border"
+                  />
+                </label>
+              ))}
+            </div>
           </Card>
-        )}
-      </div>
-
-      {/* Preferences column (1 col) */}
-      <div className="space-y-4">
-        <Card className="space-y-4 p-5">
-          <div>
-            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Notification Preferences
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Control which in-app updates and reminders you receive.
-            </p>
-          </div>
-
-          <div className="space-y-3 pt-2 text-sm">
-            <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                🎙️ Mock interview completions
-              </span>
-              <input
-                type="checkbox"
-                checked={prefs.interviewCompleted}
-                disabled={savingPref}
-                onChange={() => handleTogglePref("interviewCompleted")}
-                className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-              />
-            </label>
-
-            <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                🔍 AI code reviews
-              </span>
-              <input
-                type="checkbox"
-                checked={prefs.codeReviewCompleted}
-                disabled={savingPref}
-                onChange={() => handleTogglePref("codeReviewCompleted")}
-                className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-              />
-            </label>
-
-            <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                🏆 Progress milestones
-              </span>
-              <input
-                type="checkbox"
-                checked={prefs.milestones}
-                disabled={savingPref}
-                onChange={() => handleTogglePref("milestones")}
-                className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-              />
-            </label>
-
-            <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                ⏰ Practice reminders
-              </span>
-              <input
-                type="checkbox"
-                checked={prefs.practiceReminders}
-                disabled={savingPref}
-                onChange={() => handleTogglePref("practiceReminders")}
-                className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-              />
-            </label>
-          </div>
-        </Card>
+        </div>
       </div>
     </div>
   );

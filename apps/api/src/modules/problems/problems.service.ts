@@ -4,11 +4,13 @@ import type {
   Paginated,
   ProblemDetail,
   ProblemListQuery,
+  ProblemProgressStatus,
   ProblemSummary,
   TopicDto,
 } from "@codementor/shared";
 import { AppError } from "../../lib/errors.js";
 import type { PrismaClient } from "../../lib/prisma.js";
+import { parseFunctionMetadata } from "../submissions/harness.js";
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -46,12 +48,41 @@ export class ProblemService {
     private readonly availability?: () => Promise<Language[] | null>,
   ) {}
 
-  async list(query: ProblemListQuery): Promise<Paginated<ProblemSummary>> {
+  async list(query: ProblemListQuery, userId?: string): Promise<Paginated<ProblemSummary>> {
+    const solvedIds = new Set<string>();
+    let attemptedIds = new Set<string>();
+
+    if (userId) {
+      const subs = await this.prisma.submission.findMany({
+        where: { userId, mode: "SUBMIT" },
+        select: { problemId: true, verdict: true },
+      });
+      for (const s of subs) {
+        if (s.verdict === "ACCEPTED") {
+          solvedIds.add(s.problemId);
+        } else {
+          attemptedIds.add(s.problemId);
+        }
+      }
+      // Solved supersedes Attempted
+      attemptedIds = new Set([...attemptedIds].filter((id) => !solvedIds.has(id)));
+    }
+
+    const statusFilter =
+      userId && query.status
+        ? query.status === "SOLVED"
+          ? { id: { in: [...solvedIds] } }
+          : query.status === "ATTEMPTED"
+            ? { id: { in: [...attemptedIds] } }
+            : { id: { notIn: [...solvedIds, ...attemptedIds] } }
+        : {};
+
     const where = {
       status: "PUBLISHED" as const,
       ...(query.difficulty ? { difficulty: query.difficulty } : {}),
       ...(query.topic ? { topics: { some: { topic: { slug: query.topic } } } } : {}),
       ...(query.q ? { title: { contains: query.q, mode: "insensitive" as const } } : {}),
+      ...statusFilter,
     };
     const [total, rows] = await Promise.all([
       this.prisma.problem.count({ where }),
@@ -63,8 +94,15 @@ export class ProblemService {
         take: query.limit,
       }),
     ]);
+
+    const statusOf = (id: string): ProblemProgressStatus =>
+      solvedIds.has(id) ? "SOLVED" : attemptedIds.has(id) ? "ATTEMPTED" : "UNSOLVED";
+
     return {
-      data: rows.map(toSummary),
+      data: rows.map((row) => ({
+        ...toSummary(row),
+        ...(userId ? { status: statusOf(row.id) } : {}),
+      })),
       meta: { page: query.page, limit: query.limit, total },
     };
   }
@@ -81,6 +119,11 @@ export class ProblemService {
         constraints: true,
         timeLimitMs: true,
         memoryLimitKb: true,
+        executionMode: true,
+        functionName: true,
+        parameters: true,
+        returnType: true,
+        functionMetadata: true,
         starterCode: { select: { language: true, code: true } },
         // ONLY sample test cases are ever selected here: hidden ones never leave the database
         // through this endpoint.
@@ -101,6 +144,12 @@ export class ProblemService {
       constraints: problem.constraints,
       timeLimitMs: problem.timeLimitMs,
       memoryLimitKb: problem.memoryLimitKb,
+      executionMode: problem.executionMode,
+      functionMetadata: parseFunctionMetadata(problem.functionMetadata, {
+        functionName: problem.functionName,
+        parameters: problem.parameters,
+        returnType: problem.returnType,
+      }),
       samples: problem.testCases,
       starterCode: Object.fromEntries(
         problem.starterCode.map((s) => [s.language, s.code]),

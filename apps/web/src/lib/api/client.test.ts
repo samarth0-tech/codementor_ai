@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./client";
 import { ApiError } from "./errors";
+import { subscribeToast, type ToastPayload } from "./toast-bus";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -42,13 +43,41 @@ describe("api client", () => {
     });
   });
 
-  it("reports network failures as ApiError NETWORK_ERROR", async () => {
+  it("reports network failures as ApiError NETWORK_ERROR and emits wake-up toast", async () => {
+    const events: ToastPayload[] = [];
+    const unsubscribe = subscribeToast((t) => events.push(t));
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Promise.reject(new TypeError("offline"))),
     );
     const err = await api.get("/x").catch((e: unknown) => e);
+    unsubscribe();
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).code).toBe("NETWORK_ERROR");
+    expect(events[0]?.title).toBe("Server waking up");
+  });
+
+  it("emits a friendly rate-limit toast when receiving HTTP 429", async () => {
+    const events: ToastPayload[] = [];
+    const unsubscribe = subscribeToast((t) => events.push(t));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: "RATE_LIMITED", message: "Too many AI requests." },
+            }),
+            { status: 429 },
+          ),
+      ),
+    );
+    await expect(api.post("/submissions", {})).rejects.toMatchObject({ status: 429 });
+    unsubscribe();
+    expect(events[0]).toMatchObject({
+      tone: "warning",
+      title: "Rate limit reached",
+      message: "Too many AI requests.",
+    });
   });
 });

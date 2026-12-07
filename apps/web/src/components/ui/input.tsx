@@ -8,21 +8,26 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 export function Input({ label, error, id, className = "", ...props }: InputProps) {
   const inputId = id ?? props.name;
   return (
-    <div className="space-y-1">
-      <label htmlFor={inputId} className="block text-sm font-medium">
+    <div className="space-y-1.5">
+      <label htmlFor={inputId} className="block text-sm font-medium text-fg">
         {label}
+        {props.required ? (
+          <span className="ml-0.5 text-danger" aria-hidden="true">
+            *
+          </span>
+        ) : null}
       </label>
       <input
         id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${inputId}-error` : undefined}
-        className={`block w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:bg-slate-900 dark:text-slate-100 ${
-          error ? "border-red-500" : "border-slate-300 dark:border-slate-600"
+        className={`block w-full rounded-md border bg-card px-3 py-2 text-sm text-fg placeholder:text-fg-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25 ${
+          error ? "border-danger" : "border-border"
         } ${className}`}
         {...props}
       />
       {error ? (
-        <p id={`${inputId}-error`} className="text-sm text-red-600 dark:text-red-400">
+        <p id={`${inputId}-error`} className="text-xs font-medium text-danger">
           {error}
         </p>
       ) : null}

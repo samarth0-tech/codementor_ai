@@ -1,8 +1,12 @@
 import type { Logger } from "../../lib/logger.js";
 import type { PrismaClient } from "../../lib/prisma.js";
-import type { Language } from "@codementor/shared";
-import { ExecutionError, type CodeExecutor } from "./executor.js";
-import { aggregateVerdict } from "./verdict.js";
+import type { Language, Verdict } from "@codementor/shared";
+import { ExecutionError, type CodeExecutor, type ExecutionOutcome } from "./executor.js";
+import {
+  executeProblemCases,
+  type ProblemExecutionCase,
+  type ProblemExecutionSpec,
+} from "./execute-problem.js";
 
 const max = (values: (number | null)[]): number | null => {
   const numbers = values.filter((v): v is number => v !== null);
@@ -37,6 +41,24 @@ export class SubmissionRunner {
   enqueue(submissionId: string): void {
     this.pending.push(submissionId);
     this.pump();
+  }
+
+  /** Executes sample test cases directly without persisting a Submission row. */
+  async executeSample(params: {
+    problem: ProblemExecutionSpec;
+    language: Language;
+    sourceCode: string;
+    starterCode: string | null;
+    cases: ProblemExecutionCase[];
+  }): Promise<{ outcome: ExecutionOutcome; verdict: Verdict }> {
+    return executeProblemCases({
+      executor: this.executor,
+      problem: params.problem,
+      language: params.language,
+      sourceCode: params.sourceCode,
+      starterCode: params.starterCode,
+      cases: params.cases,
+    });
   }
 
   /** Languages the executor can really run right now, or null if unknown. */
@@ -96,7 +118,19 @@ export class SubmissionRunner {
       const submission = await this.prisma.submission.update({
         where: { id },
         data: { status: "RUNNING" },
-        include: { problem: { select: { timeLimitMs: true, memoryLimitKb: true } } },
+        include: {
+          problem: {
+            select: {
+              timeLimitMs: true,
+              memoryLimitKb: true,
+              executionMode: true,
+              functionName: true,
+              parameters: true,
+              returnType: true,
+              functionMetadata: true,
+            },
+          },
+        },
       });
       const cases = await this.prisma.testCase.findMany({
         where: {
@@ -114,26 +148,22 @@ export class SubmissionRunner {
         select: { code: true },
       });
 
-      const outcome = await this.executor.execute({
+      const { outcome, verdict } = await executeProblemCases({
+        executor: this.executor,
+        problem: submission.problem,
         language: submission.language,
         sourceCode: submission.sourceCode,
-        cases: cases.map((c) => ({
-          testCaseId: c.id,
-          input: c.input,
-          expectedOutput: c.expectedOutput,
-        })),
-        timeLimitMs: submission.problem.timeLimitMs,
-        memoryLimitKb: submission.problem.memoryLimitKb,
         starterCode: starter?.code ?? null,
+        cases,
       });
-
-      const verdict = aggregateVerdict(outcome.compileOutput, outcome.results);
+      const maxTimeMs = max(outcome.results.map((r) => r.timeMs));
       await this.prisma.$transaction([
         this.prisma.submissionResult.createMany({
           data: outcome.results.map((r) => ({
             submissionId: id,
             testCaseId: r.testCaseId,
             verdict: r.verdict,
+            actualOutput: r.actualOutput ?? null,
             stdout: r.stdout,
             stderr: r.stderr,
             timeMs: r.timeMs,
@@ -148,7 +178,8 @@ export class SubmissionRunner {
             verdict,
             totalCount: cases.length,
             passedCount: outcome.results.filter((r) => r.verdict === "ACCEPTED").length,
-            maxTimeMs: max(outcome.results.map((r) => r.timeMs)),
+            maxTimeMs,
+            runtimeMs: maxTimeMs,
             maxMemoryKb: max(outcome.results.map((r) => r.memoryKb)),
             compileOutput: outcome.compileOutput,
             completedAt: new Date(),

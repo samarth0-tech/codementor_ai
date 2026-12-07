@@ -1,4 +1,4 @@
-import { Router, type RequestHandler } from "express";
+import { Router, type Request, type RequestHandler } from "express";
 import { problemListQuerySchema } from "@codementor/shared";
 import type { ProblemService } from "./problems.service.js";
 
@@ -6,10 +6,12 @@ export function createProblemsRouter(service: ProblemService, authenticate: Requ
   const router = Router();
   router.use(authenticate);
 
+  const me = (req: Request) => (req.user as NonNullable<Request["user"]>).id;
+
   router.get("/", async (req, res) => {
     // Express 5: req.query is read-only, so parse it here instead of replacing it.
     const query = problemListQuerySchema.parse(req.query);
-    res.json(await service.list(query));
+    res.json(await service.list(query, me(req)));
   });
 
   router.get("/:slug", async (req, res) => {

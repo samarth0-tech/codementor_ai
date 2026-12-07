@@ -28,6 +28,8 @@ function signInErrorMessage(error: AuthError): string {
   const code = (error as { code?: string }).code;
   if (code === "suspended") return "This account is suspended. Please contact support.";
   if (code === "rate_limited") return "Too many attempts. Please wait a few minutes and try again.";
+  if (code === "backend_unavailable")
+    return "The server is waking up or temporarily unreachable. Please retry in a few seconds.";
   if (error.type === "CredentialsSignin") return "Invalid email or password.";
   return "Sign-in is temporarily unavailable. Please try again.";
 }

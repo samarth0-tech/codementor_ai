@@ -3,6 +3,7 @@ import {
   decodeCode,
   encodeCode,
   formatMemory,
+  formatSampleInput,
   formatTime,
   pollIntervalMs,
   verdictTone,
@@ -38,5 +39,12 @@ describe("submission UI helpers", () => {
     expect(decodeCode(encodeCode("print(1)"))).toBe("print(1)");
     expect(decodeCode("")).toBeNull(); // nothing stored yet -> use the starter code
     expect(decodeCode("garbage")).toBeNull();
+  });
+
+  it("formats JSON function-mode inputs cleanly and leaves stdin inputs raw", () => {
+    expect(formatSampleInput('{"nums":[-1,0,3,5,9,12],"target":9}')).toBe(
+      "nums = [-1,0,3,5,9,12]\ntarget = 9",
+    );
+    expect(formatSampleInput("4 9\n2 7 11 15\n")).toBe("4 9\n2 7 11 15\n");
   });
 });

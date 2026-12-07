@@ -4,7 +4,7 @@
  * NOTE: the result is still UNTRUSTED. It must be validated with a Zod schema before use.
  */
 export function extractJson(text: string): unknown {
-  const trimmed = text.trim();
+  const trimmed = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   const candidates: string[] = [trimmed];
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
   if (fenced?.[1]) candidates.push(fenced[1].trim());

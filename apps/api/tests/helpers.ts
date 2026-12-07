@@ -14,11 +14,15 @@ export const TEST_SECRET = process.env.API_SHARED_SECRET as string;
 const relaxedLimits = {
   register: { windowMs: 60_000, limit: 10_000 },
   login: { windowMs: 60_000, limit: 10_000 },
+  aiAndExecutionIp: { windowMs: 60_000, limit: 10_000 },
   interviewCreate: { windowMs: 60_000, limit: 10_000 },
   interviewAnswer: { windowMs: 60_000, limit: 10_000 },
   submissionCreate: { windowMs: 60_000, limit: 10_000 },
   codeReview: { windowMs: 60_000, limit: 10_000 },
   resumeUpload: { windowMs: 60_000, limit: 10_000 },
+  hintGenerate: { windowMs: 60_000, limit: 10_000 },
+  assessmentStart: { windowMs: 60_000, limit: 10_000 },
+  assessmentCodeRun: { windowMs: 60_000, limit: 10_000 },
 };
 
 export interface TestContext {

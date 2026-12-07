@@ -37,3 +37,13 @@ export interface LearningPathDetailDto {
   steps: PathStepDto[];
   nextProblemSlug: string | null;
 }
+
+export interface ProblemPathContextDto {
+  pathSlug: string;
+  pathTitle: string;
+  completedProblems: number;
+  totalProblems: number;
+  progressPercent: number;
+  nextProblemSlug: string | null;
+  nextProblemTitle: string | null;
+}

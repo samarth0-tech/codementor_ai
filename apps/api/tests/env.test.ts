@@ -130,4 +130,17 @@ describe("loadEnv: code execution (Piston)", () => {
       loadEnv({ ...base, AI_PROVIDER: "groq", GROQ_API_KEY: "gsk_test123" }).GROQ_API_KEY,
     ).toBe("gsk_test123");
   });
+
+  it("derives PISTON_API_URL from PISTON_URL fallback and preserves optional production env vars", () => {
+    const env = loadEnv({
+      ...base,
+      CODE_EXECUTOR: "piston",
+      PISTON_URL: "http://localhost:2000",
+      FRONTEND_URL: "https://codementor.example.com, https://preview.example.com/",
+      GOOGLE_CLIENT_ID: "client-id.apps.googleusercontent.com",
+    });
+    expect(env.PISTON_API_URL).toBe("http://localhost:2000/api/v2");
+    expect(env.FRONTEND_URL).toBe("https://codementor.example.com, https://preview.example.com/");
+    expect(env.GOOGLE_CLIENT_ID).toBe("client-id.apps.googleusercontent.com");
+  });
 });

@@ -22,6 +22,7 @@ try {
     adminEmail: env.SEED_ADMIN_EMAIL,
     adminPassword: env.SEED_ADMIN_PASSWORD,
     bcryptCost: env.BCRYPT_COST,
+    seedDemo: true,
   });
   logger.info(result, "Seed complete");
 } finally {

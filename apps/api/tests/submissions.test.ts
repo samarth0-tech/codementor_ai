@@ -117,9 +117,9 @@ describe.skipIf(!hasDb)("submissions (mock executor)", () => {
       const samples = sub.results.filter((r) => r.isSample);
       const hidden = sub.results.filter((r) => !r.isSample);
       expect(samples[0]).toMatchObject({
-        input: "4 9\n2 7 11 15\n",
-        expectedOutput: "0 1",
-        stdout: "0 1",
+        input: JSON.stringify({ nums: [2, 7, 11, 15], target: 9 }),
+        expectedOutput: "[0,1]",
+        stdout: "[0,1]",
       });
       expect(hidden).toHaveLength(4);
       for (const h of hidden) {
@@ -188,9 +188,9 @@ describe.skipIf(!hasDb)("submissions (mock executor)", () => {
 
   describe("history and ownership", () => {
     it("lists my submissions for a problem, newest first, with pagination and no source code", async () => {
-      const first = await submitAndWait();
+      const first = await submitAndWait({ mode: "SUBMIT" });
       const second = await submitAndWait({ mode: "SUBMIT" });
-      await submitAndWait({ problem: "coin-change" });
+      await submitAndWait({ problem: "coin-change", mode: "SUBMIT" });
       const res = await get("/submissions?problem=two-sum&limit=1");
       expect(res.body.meta).toEqual({ page: 1, limit: 1, total: 2 });
       expect(res.body.data[0]).toMatchObject({
@@ -203,6 +203,18 @@ describe.skipIf(!hasDb)("submissions (mock executor)", () => {
         first.id,
       );
       expect((await get("/submissions?limit=500")).status).toBe(400);
+    });
+
+    it("POST /submissions/run runs samples without persisting a Submission row", async () => {
+      const before = await prisma.submission.count();
+      const res = await request(app)
+        .post("/api/v1/submissions/run")
+        .set("Authorization", auth)
+        .send({ problem: "two-sum", language: "PYTHON", sourceCode: GOOD });
+      expect(res.status).toBe(200);
+      expect(res.body.result.problemSlug).toBe("two-sum");
+      expect(res.body.result.verdict).toBe("ACCEPTED");
+      expect(await prisma.submission.count()).toBe(before);
     });
 
     it("hides other users' submissions (404) and keeps lists separate", async () => {

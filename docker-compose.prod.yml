@@ -54,6 +54,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       CODE_EXECUTOR: piston
       PISTON_API_URL: http://piston:2000/api/v2
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     ports:
       - "4000:4000"
     networks:
@@ -72,9 +74,11 @@ services:
       NODE_ENV: production
       PORT: 3000
       API_BASE_URL: http://api:4000
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://api:4000}
       API_SHARED_SECRET: ${API_SHARED_SECRET:?API_SHARED_SECRET must be set}
       AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET must be set}
       AUTH_URL: ${AUTH_URL:-http://localhost:3000}
+      NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
     ports:
       - "3000:3000"
     networks:

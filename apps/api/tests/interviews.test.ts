@@ -16,6 +16,7 @@ const LONG = (
 const body = {
   topic: "JavaScript closures",
   difficulty: "MEDIUM",
+  format: "THEORY",
   questionCount: 3,
   durationMinutes: 30,
 };
@@ -490,5 +491,60 @@ describe.skipIf(!hasDb)("interview flow (fake AI provider)", () => {
       expect(await prisma.interview.count()).toBe(0);
       await tiny.prisma.$disconnect();
     });
+  });
+});
+
+describe.skipIf(!hasDb)("MCQ interview flow", () => {
+  const ctx = makeTestContext();
+  const { app, prisma, ai } = ctx;
+  let auth: string;
+
+  beforeEach(async () => {
+    await resetDb(prisma);
+    ai.reset();
+    ({ auth } = await createUser(prisma));
+  });
+  afterAll(() => prisma.$disconnect());
+
+  it("generates MCQs, hides answers until submitted, grades deterministically, and produces topic breakdown", async () => {
+    const createRes = await request(app)
+      .post("/api/v1/interviews")
+      .set("Authorization", auth)
+      .send({
+        topic: "System Design",
+        difficulty: "MEDIUM",
+        format: "MCQ",
+        questionCount: 3,
+        durationMinutes: 20,
+      });
+    expect(createRes.status).toBe(201);
+    const created = createRes.body.interview as InterviewDetail;
+    expect(created.format).toBe("MCQ");
+    expect(created.questions).toHaveLength(3);
+    expect(created.questions[0]?.options).toHaveLength(4);
+    expect(created.questions[0]?.correctOption).toBeNull();
+    expect(created.questions[0]?.explanation).toBeNull();
+
+    // Answer Q1 right ("A"), Q2 wrong ("B"), Q3 right ("A")
+    const picks = ["A", "B", "A"] as const;
+    let latest = created;
+    for (let i = 0; i < picks.length; i++) {
+      const q = latest.questions[i]!;
+      const ansRes = await request(app)
+        .post(`/api/v1/interviews/${created.id}/answers`)
+        .set("Authorization", auth)
+        .send({ questionId: q.id, selectedOption: picks[i], timeTakenSec: 12 });
+      expect(ansRes.status).toBe(200);
+      latest = ansRes.body.interview as InterviewDetail;
+      expect(latest.questions[i]?.correctOption).toBe("A");
+      expect(latest.questions[i]?.explanation).toBeTruthy();
+      expect(latest.questions[i]?.answer?.isCorrect).toBe(picks[i] === "A");
+    }
+
+    expect(latest.status).toBe("COMPLETED");
+    expect(latest.report?.score).toBe(2);
+    expect(latest.report?.total).toBe(3);
+    expect(latest.report?.accuracyPercentage).toBe(67);
+    expect(latest.report?.topicBreakdown).toHaveLength(3);
   });
 });

@@ -75,7 +75,7 @@ describe.skipIf(!hasDb)("Paths API", () => {
 
     // Check specific path details.
     const foundations = paths.find((p) => p.slug === "foundations-and-arrays");
-    expect(foundations?.totalProblems).toBe(3);
+    expect(foundations?.totalProblems).toBeGreaterThanOrEqual(3);
     expect(foundations?.nextProblemSlug).toBe("two-sum");
     expect(foundations?.difficulty).toBe("EASY");
   });

@@ -46,7 +46,7 @@ export default async function PathDetailPage({ params }: Props) {
           </div>
 
           {/* Progress summary */}
-          <Card className="shrink-0 space-y-2 p-4 sm:min-w-[200px]">
+          <Card className="shrink-0 space-y-2.5 p-4 sm:min-w-[230px] dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-slate-700 dark:text-slate-300">
                 {path.completedProblems} / {path.totalProblems}
@@ -61,7 +61,14 @@ export default async function PathDetailPage({ params }: Props) {
                 style={{ width: `${path.progressPercent}%` }}
               />
             </div>
-            {path.completedProblems === path.totalProblems && path.totalProblems > 0 ? (
+            {path.nextProblemSlug && path.completedProblems < path.totalProblems ? (
+              <ButtonLink
+                href={`/problems/${path.nextProblemSlug}?path=${path.slug}`}
+                className="w-full justify-center text-xs"
+              >
+                Continue Path &rarr;
+              </ButtonLink>
+            ) : path.completedProblems === path.totalProblems && path.totalProblems > 0 ? (
               <p className="text-center text-xs font-medium text-emerald-600 dark:text-emerald-400">
                 ✓ All problems completed!
               </p>
@@ -78,13 +85,18 @@ export default async function PathDetailPage({ params }: Props) {
           {path.steps.map((step, idx) => {
             const style = getStepStyle(step.status);
             const isLast = idx === path.steps.length - 1;
-            const canNavigate = step.status !== "LOCKED";
+            const statusText =
+              step.status === "COMPLETED"
+                ? "Solved ✓"
+                : step.status === "CURRENT"
+                  ? "Current"
+                  : "Up Next";
 
             return (
               <li key={step.problemSlug} className={`relative pl-8 ${isLast ? "" : "pb-6"}`}>
                 {/* Timeline dot */}
                 <div
-                  className={`absolute -left-[13px] top-0 flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${style.bgColor} ${style.color} ring-4 ring-white dark:ring-slate-900`}
+                  className={`absolute -left-[13px] top-0 flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${style.bgColor} ${style.color} ring-4 ring-white dark:ring-slate-950`}
                 >
                   {step.status === "COMPLETED" ? "✓" : idx + 1}
                 </div>
@@ -92,9 +104,11 @@ export default async function PathDetailPage({ params }: Props) {
                 {/* Step Card */}
                 <Card
                   className={`p-4 transition ${
-                    step.status === "LOCKED"
-                      ? "opacity-60"
-                      : "hover:border-indigo-400 hover:shadow-sm"
+                    step.status === "CURRENT"
+                      ? "border-indigo-500/70 ring-2 ring-indigo-500/15 dark:border-indigo-500/60 dark:bg-slate-900"
+                      : step.status === "LOCKED"
+                        ? "opacity-75 hover:border-slate-400 dark:border-slate-800 dark:bg-slate-900/70"
+                        : "hover:border-emerald-400 dark:border-slate-800 dark:bg-slate-900"
                   }`}
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -105,9 +119,9 @@ export default async function PathDetailPage({ params }: Props) {
                         </span>
                         <DifficultyBadge difficulty={step.difficulty} />
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${style.bgColor} ${style.color}`}
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${style.bgColor} ${style.color}`}
                         >
-                          {style.label}
+                          {statusText}
                         </span>
                       </div>
 
@@ -124,22 +138,22 @@ export default async function PathDetailPage({ params }: Props) {
                       </div>
                     </div>
 
-                    {canNavigate ? (
-                      <Link
-                        href={`/problems/${step.problemSlug}`}
-                        className={`inline-flex shrink-0 items-center justify-center rounded-lg px-4 py-2 text-xs font-medium transition ${
-                          step.status === "COMPLETED"
-                            ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
-                            : "bg-indigo-600 text-white hover:bg-indigo-700"
-                        }`}
-                      >
-                        {step.status === "COMPLETED" ? "Review" : "Solve"}
-                      </Link>
-                    ) : (
-                      <span className="inline-flex shrink-0 items-center justify-center rounded-lg bg-slate-100 px-4 py-2 text-xs font-medium text-slate-400 dark:bg-slate-800 dark:text-slate-500">
-                        🔒 Locked
-                      </span>
-                    )}
+                    <Link
+                      href={`/problems/${step.problemSlug}?path=${path.slug}`}
+                      className={`inline-flex shrink-0 items-center justify-center rounded-lg px-4 py-2 text-xs font-medium transition ${
+                        step.status === "COMPLETED"
+                          ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
+                          : step.status === "CURRENT"
+                            ? "bg-indigo-600 text-white hover:bg-indigo-700"
+                            : "border border-border bg-muted text-fg-muted hover:text-fg"
+                      }`}
+                    >
+                      {step.status === "COMPLETED"
+                        ? "Review"
+                        : step.status === "CURRENT"
+                          ? "Solve"
+                          : "Preview"}
+                    </Link>
                   </div>
                 </Card>
               </li>

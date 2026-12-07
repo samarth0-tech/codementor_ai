@@ -12,3 +12,5 @@ export * from "./improvement-plan.js";
 export * from "./notifications.js";
 export * from "./admin.js";
 export * from "./admin-problems.js";
+export * from "./hints.js";
+export * from "./assessments.js";

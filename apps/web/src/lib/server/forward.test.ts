@@ -38,13 +38,17 @@ describe("buildTargetUrl", () => {
 });
 
 describe("classifyRoute", () => {
-  it("blocks the service-only credential check", () => {
+  it("blocks the service-only auth endpoints", () => {
     expect(classifyRoute("POST", "auth/verify-credentials")).toBe("blocked");
     expect(classifyRoute("GET", "auth/verify-credentials")).toBe("blocked");
+    expect(classifyRoute("POST", "auth/google")).toBe("blocked");
+    expect(classifyRoute("POST", "auth/demo")).toBe("blocked");
   });
-  it("allows only POST auth/register without a session", () => {
+  it("allows only POST auth/register and public shared scorecard GET without a session", () => {
     expect(classifyRoute("POST", "auth/register")).toBe("public");
     expect(classifyRoute("GET", "auth/register")).toBe("private");
+    expect(classifyRoute("GET", "assessments/shared/abcDEF123456")).toBe("public");
+    expect(classifyRoute("POST", "assessments/shared/abcDEF123456")).toBe("private");
   });
   it("treats everything else as private", () => {
     expect(classifyRoute("GET", "interviews")).toBe("private");
