@@ -73,7 +73,10 @@ describe.skipIf(!hasDb)("problems API and seeding", () => {
 
     it("filters by difficulty, topic and title search", async () => {
       const hard = await get("/problems?difficulty=HARD");
-      expect(hard.body.data.map((p: { slug: string }) => p.slug)).toEqual(["trapping-rain-water"]);
+      const expectedHard = SEED_PROBLEMS.filter((p) => p.difficulty === "HARD")
+        .map((p) => p.slug)
+        .sort();
+      expect(hard.body.data.map((p: { slug: string }) => p.slug).sort()).toEqual(expectedHard);
       const dp = await get("/problems?topic=dynamic-programming");
       expect(dp.body.data.length).toBeGreaterThanOrEqual(4);
       const search = await get("/problems?q=ISLAND");

@@ -104,7 +104,7 @@ describe.skipIf(!hasDb)("Paths API", () => {
     const detail = res.body as LearningPathDetailDto;
 
     expect(detail.completedProblems).toBe(1);
-    expect(detail.progressPercent).toBe(33); // 1/3 rounded
+    expect(detail.progressPercent).toBe(Math.round((1 / detail.totalProblems) * 100));
 
     // Step 0 (two-sum) = COMPLETED
     expect(detail.steps[0]!.status).toBe("COMPLETED");

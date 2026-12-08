@@ -32,6 +32,7 @@ describe.skipIf(!hasDb)("Phase 14: Interview Reports & Improvement Plans API", (
       .send({
         topic: "Data Structures & Dynamic Programming",
         difficulty: "MEDIUM",
+        format: "THEORY",
         questionCount: 3,
         durationMinutes: 30,
       });

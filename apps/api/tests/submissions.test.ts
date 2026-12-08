@@ -2,7 +2,6 @@ import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { SubmissionDetail } from "@codementor/shared";
 import { seedDatabase } from "../src/seed/seed.js";
-import { STARTER_CODE } from "../src/seed/starter-code.js";
 import type { CodeExecutor, ExecutionRequest } from "../src/modules/submissions/executor.js";
 import { MOCK_MARKERS } from "../src/modules/submissions/mock-executor.js";
 import type { SubmissionRunner } from "../src/modules/submissions/submission.runner.js";
@@ -78,7 +77,12 @@ describe.skipIf(!hasDb)("submissions (mock executor)", () => {
   });
 
   it("fails an untouched starter template with WRONG_ANSWER", async () => {
-    const sub = await submitAndWait({ sourceCode: STARTER_CODE.PYTHON, mode: "SUBMIT" });
+    const detail = await get("/problems/two-sum");
+    expect(detail.status).toBe(200);
+    const sub = await submitAndWait({
+      sourceCode: detail.body.problem.starterCode.PYTHON,
+      mode: "SUBMIT",
+    });
     expect(sub).toMatchObject({ verdict: "WRONG_ANSWER", passedCount: 0, totalCount: 5 });
   });
 
