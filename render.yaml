@@ -38,9 +38,11 @@ services:
       - key: GROQ_MODEL
         value: openai/gpt-oss-120b
       - key: CODE_EXECUTOR
-        value: piston
-      - key: PISTON_API_URL
-        value: https://emkc.org/api/v2/piston # Or replace with your self-hosted Piston URL
+        value: onlinecompiler
+      - key: ONLINECOMPILER_API_URL
+        value: https://api.onlinecompiler.io/api/run-code-sync/
+      - key: ONLINECOMPILER_API_KEY
+        sync: false # Enter your OnlineCompiler.io API key from https://onlinecompiler.io
       - key: GOOGLE_CLIENT_ID
         value: 262044995281-veak51qr2q5rsjsgha4393s6f6g45afa.apps.googleusercontent.com
       - key: FRONTEND_URL

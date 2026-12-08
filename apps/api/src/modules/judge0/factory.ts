@@ -8,6 +8,7 @@ import { HttpJudge0Client, type Judge0Auth } from "./client.js";
 import { Judge0Executor } from "./executor.js";
 import { Judge0LanguageDirectory } from "./languages.js";
 import { createPistonExecutor } from "../piston/factory.js";
+import { createOnlineCompilerExecutor } from "../onlinecompiler/factory.js";
 
 /** Builds everything for real execution from configuration. Shared by the server and the CLI. */
 export function createJudge0Executor(
@@ -74,6 +75,13 @@ export function createCodeExecutor(
   if (env.CODE_EXECUTOR === "piston") {
     logger.info({ url: env.PISTON_API_URL }, "CODE_EXECUTOR=piston: using Piston execution engine");
     return createPistonExecutor(env, logger);
+  }
+  if (env.CODE_EXECUTOR === "onlinecompiler") {
+    logger.info(
+      { url: env.ONLINECOMPILER_API_URL },
+      "CODE_EXECUTOR=onlinecompiler: using OnlineCompiler.io execution engine",
+    );
+    return createOnlineCompilerExecutor(env, logger);
   }
   const executor = createJudge0Executor(env, logger, prisma);
   if (!executor) {

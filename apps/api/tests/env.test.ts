@@ -143,4 +143,29 @@ describe("loadEnv: code execution (Piston)", () => {
     expect(env.FRONTEND_URL).toBe("https://codementor.example.com, https://preview.example.com/");
     expect(env.GOOGLE_CLIENT_ID).toBe("client-id.apps.googleusercontent.com");
   });
+
+  it("accepts CODE_EXECUTOR=onlinecompiler, enforces API key and https URL", () => {
+    expect(() => loadEnv({ ...base, CODE_EXECUTOR: "onlinecompiler" })).toThrow(
+      /ONLINECOMPILER_API_KEY/,
+    );
+    expect(() =>
+      loadEnv({
+        ...base,
+        CODE_EXECUTOR: "onlinecompiler",
+        ONLINECOMPILER_API_KEY: "oc_test_key",
+        ONLINECOMPILER_API_URL: "http://remote.example.com/run",
+      }),
+    ).toThrow(/https/);
+
+    const env = loadEnv({
+      ...base,
+      NODE_ENV: "production",
+      CODE_EXECUTOR: "onlinecompiler",
+      ONLINECOMPILER_API_KEY: "oc_test_key",
+      AI_PROVIDER: "anthropic",
+    });
+    expect(env.CODE_EXECUTOR).toBe("onlinecompiler");
+    expect(env.ONLINECOMPILER_API_URL).toBe("https://api.onlinecompiler.io/api/run-code-sync/");
+    expect(env.ONLINECOMPILER_API_KEY).toBe("oc_test_key");
+  });
 });

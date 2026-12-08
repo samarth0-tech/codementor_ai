@@ -23,7 +23,7 @@ const envSchema = z.object({
 
   // --- Code execution. "judge0" = real sandboxed execution. "fake" = SIMULATED results for local
   // development only. "piston" = Piston execution engine. Without JUDGE0_API_URL, submitting code answers 503 (never silently fake).
-  CODE_EXECUTOR: z.enum(["judge0", "fake", "piston"]).default("judge0"),
+  CODE_EXECUTOR: z.enum(["judge0", "fake", "piston", "onlinecompiler"]).default("judge0"),
   JUDGE0_API_URL: z.url().optional(),
   // Self-hosted Judge0 with authentication enabled: sent as the X-Auth-Token header.
   JUDGE0_AUTH_TOKEN: z.string().min(1).optional(),
@@ -43,6 +43,11 @@ const envSchema = z.object({
   PISTON_API_URL: z.url().default("https://emkc.org/api/v2/piston"),
   PISTON_API_KEY: z.string().min(1).optional(),
   PISTON_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(15_000),
+
+  // --- OnlineCompiler.io execution engine
+  ONLINECOMPILER_API_KEY: z.string().min(1).optional(),
+  ONLINECOMPILER_API_URL: z.url().default("https://api.onlinecompiler.io/api/run-code-sync/"),
+  ONLINECOMPILER_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(35_000),
 });
 
 const isLocalHost = (url: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -91,6 +96,27 @@ const checkedSchema = envSchema
     {
       message: "PISTON_API_URL must use https (plain http is only allowed for localhost)",
       path: ["PISTON_API_URL"],
+    },
+  )
+  .refine(
+    (env) =>
+      !(
+        env.CODE_EXECUTOR === "onlinecompiler" &&
+        (!env.ONLINECOMPILER_API_KEY || env.ONLINECOMPILER_API_KEY.trim().length === 0)
+      ),
+    {
+      message: "ONLINECOMPILER_API_KEY is required when CODE_EXECUTOR=onlinecompiler",
+      path: ["ONLINECOMPILER_API_KEY"],
+    },
+  )
+  .refine(
+    (env) =>
+      !env.ONLINECOMPILER_API_URL ||
+      new URL(env.ONLINECOMPILER_API_URL).protocol === "https:" ||
+      isLocalHost(new URL(env.ONLINECOMPILER_API_URL)),
+    {
+      message: "ONLINECOMPILER_API_URL must use https (plain http is only allowed for localhost)",
+      path: ["ONLINECOMPILER_API_URL"],
     },
   );
 
