@@ -19,7 +19,7 @@ services:
     branch: main
     healthCheckPath: /health
     buildCommand: npm ci --include=dev && npm run build:shared && npm run build -w @codementor/api
-    startCommand: npm run db:deploy -w @codementor/api && npm run db:seed -w @codementor/api && npm run start -w @codementor/api
+    startCommand: npm run db:deploy -w @codementor/api && node apps/api/dist/seed/run.js --skip-if-seeded && node apps/api/dist/server.js
     envVars:
       - key: NODE_ENV
         value: production

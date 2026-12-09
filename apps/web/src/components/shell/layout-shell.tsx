@@ -13,10 +13,12 @@ export async function LayoutShell({ children }: { children: React.ReactNode }) {
   let unreadCount = 0;
   if (user) {
     try {
-      const res = await serverGet<UnreadCountResponse>("/notifications/unread-count");
+      const res = await serverGet<UnreadCountResponse>("/notifications/unread-count", {
+        timeoutMs: 1500,
+      });
       unreadCount = res.unreadCount;
     } catch {
-      // Ignore if backend is unavailable during initial load
+      // Ignore if backend is unavailable or cold-starting during initial load
     }
   }
 
