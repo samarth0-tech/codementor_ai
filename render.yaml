@@ -2,13 +2,6 @@
 # Deploy via Render Dashboard -> New -> Blueprint -> connect samarth0-tech/codementor_ai (branch: main)
 # Docs: https://render.com/docs/blueprint-spec
 
-databases:
-  - name: codementor-db
-    databaseName: codementor_prod
-    user: codementor
-    region: oregon
-    plan: free # Free tier (note: Render free Postgres expires after 30 days)
-
 services:
   # 1. Express + Prisma Backend API
   - type: web
@@ -19,16 +12,14 @@ services:
     branch: main
     healthCheckPath: /health
     buildCommand: npm ci --include=dev && npm run build:shared && npm run build -w @codementor/api
-    startCommand: npm run db:deploy -w @codementor/api && node apps/api/dist/seed/run.js --skip-if-seeded && node apps/api/dist/server.js
+    startCommand: node apps/api/dist/server.js
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
         value: "22"
       - key: DATABASE_URL
-        fromDatabase:
-          name: codementor-db
-          property: connectionString
+        sync: false # Set to your Neon PostgreSQL connection string
       - key: API_SHARED_SECRET
         generateValue: true
       - key: AI_PROVIDER
