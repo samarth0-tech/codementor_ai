@@ -4,7 +4,7 @@ An AI-powered coding interview preparation and Online Assessment (OA) simulation
 
 **Live App:** [https://codementor-web-urws.onrender.com](https://codementor-web-urws.onrender.com)
 
-> **Quick Demo for Recruiters & Reviewers:** Click **"Try Live Demo Account"** on the login page to explore the full platform immediately with pre-seeded progress—no registration required. *(Note: Hosted on Render's free tier; initial wake-up may take ~50 seconds if the server was idle.)*
+> **Quick Demo for Recruiters & Reviewers:** Click **"Try Live Demo Account"** on the login page to explore the full platform immediately with pre-seeded progress—no registration required. _(Note: Hosted on Render's free tier; initial wake-up may take ~50 seconds if the server was idle.)_
 
 ---
 
@@ -20,22 +20,24 @@ An AI-powered coding interview preparation and Online Assessment (OA) simulation
 
 ## Tech Stack & Architecture
 
-| Layer | Technology |
-| :--- | :--- |
-| **Frontend** | Next.js, React, TypeScript, Tailwind CSS |
-| **Backend API** | Node.js, Express, TypeScript |
-| **Database & ORM** | PostgreSQL (Neon), Prisma ORM |
-| **Code Execution** | OnlineCompiler.io REST Execution Adapter |
-| **AI Engine** | Groq API (LLM Hints, Code Review & Pair Programming) |
-| **Authentication** | Google OAuth 2.0 & JWT Session Auth |
-| **Deployment** | Render Web Services + Neon Serverless Postgres |
+| Layer              | Technology                                           |
+| :----------------- | :--------------------------------------------------- |
+| **Frontend**       | Next.js, React, TypeScript, Tailwind CSS             |
+| **Backend API**    | Node.js, Express, TypeScript                         |
+| **Database & ORM** | PostgreSQL (Neon), Prisma ORM                        |
+| **Code Execution** | OnlineCompiler.io REST Execution Adapter             |
+| **AI Engine**      | Groq API (LLM Hints, Code Review & Pair Programming) |
+| **Authentication** | Google OAuth 2.0 & JWT Session Auth                  |
+| **Deployment**     | Render Web Services + Neon Serverless Postgres       |
 
 ---
 
 ## Local Development Setup
 
 ### 1. Clone & Install Dependencies
+
 ```bash
 git clone [https://github.com/samarth0-tech/codementor_ai.git](https://github.com/samarth0-tech/codementor_ai.git)
 cd codementor_ai
 npm install
+```
