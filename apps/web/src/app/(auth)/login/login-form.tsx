@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,14 +11,37 @@ import { GoogleAuthButton } from "../google-auth-button";
 
 const initial: FormState = {};
 
+function ColdStartNote({ visible }: { visible: boolean }) {
+  if (!visible) return null;
+  return (
+    <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+      Waking up free-tier server (~20–40s on first visit)...
+    </p>
+  );
+}
+
 export function LoginForm({ callbackUrl, notice }: { callbackUrl?: string; notice?: string }) {
   const [state, action, pending] = useActionState(loginAction, initial);
   const [demoPending, setDemoPending] = useState(false);
   const [demoError, setDemoError] = useState<string | null>(null);
+  const [slowKind, setSlowKind] = useState<"signin" | "demo" | null>(null);
   const { showToast } = useToast();
+
+  useEffect(() => {
+    const active: "signin" | "demo" | null = pending ? "signin" : demoPending ? "demo" : null;
+    if (!active) return;
+    const timer = window.setTimeout(() => {
+      setSlowKind(active);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [pending, demoPending]);
+
+  const showSignInSlowNote = pending && slowKind === "signin";
+  const showDemoSlowNote = demoPending && slowKind === "demo";
 
   async function handleDemoLogin() {
     setDemoError(null);
+    setSlowKind(null);
     setDemoPending(true);
     try {
       const res = await fetch("/api/auth/demo", {
@@ -59,7 +82,7 @@ export function LoginForm({ callbackUrl, notice }: { callbackUrl?: string; notic
     <div className="space-y-4">
       <GoogleAuthButton callbackUrl={callbackUrl} />
 
-      <form action={action} className="space-y-4" noValidate>
+      <form action={action} onSubmit={() => setSlowKind(null)} className="space-y-4" noValidate>
         {notice ? <Alert tone="info">{notice}</Alert> : null}
         {state.error ? <Alert tone="error">{state.error}</Alert> : null}
         {demoError ? <Alert tone="error">{demoError}</Alert> : null}
@@ -83,6 +106,7 @@ export function LoginForm({ callbackUrl, notice }: { callbackUrl?: string; notic
         <Button type="submit" className="w-full" disabled={pending || demoPending}>
           {pending ? "Signing in..." : "Sign in"}
         </Button>
+        <ColdStartNote visible={showSignInSlowNote} />
       </form>
 
       <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700">
@@ -97,6 +121,7 @@ export function LoginForm({ callbackUrl, notice }: { callbackUrl?: string; notic
         >
           {demoPending ? "Loading Demo Account..." : "Try Live Demo Account"}
         </Button>
+        <ColdStartNote visible={showDemoSlowNote} />
         <p className="text-center text-xs text-slate-500 dark:text-slate-400">
           Instant access as Alex Rivera with solved problems, AI reviews, and mock OA scorecards.
         </p>
