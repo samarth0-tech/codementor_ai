@@ -37,7 +37,9 @@ An AI-powered coding interview preparation and Online Assessment (OA) simulation
 ### 1. Clone & Install Dependencies
 
 ```bash
-git clone [https://github.com/samarth0-tech/codementor_ai.git](https://github.com/samarth0-tech/codementor_ai.git)
+git clone https://github.com/samarth0-tech/codementor_ai.git
+
 cd codementor_ai
+
 npm install
 ```
